@@ -108,7 +108,9 @@ async function startServer() {
     let parsedUrl: URL;
     try {
       const base = normalizeDapodikBaseUrl(trimmedBase);
-      parsedUrl = new URL(`${base.origin}${base.pathname}${endpointPath}`);
+      // URL.pathname always normalizes empty string to '/', so strip it before joining endpointPath
+      const basePath = base.pathname.replace(/\/+$/, '');
+      parsedUrl = new URL(`${base.origin}${basePath}${endpointPath}`);
       if (endpointQuery) {
         const extraParams = new URLSearchParams(endpointQuery);
         extraParams.forEach((v, k) => parsedUrl.searchParams.set(k, v));

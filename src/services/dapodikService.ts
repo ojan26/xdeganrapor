@@ -15,17 +15,39 @@ export interface DapodikResponse {
   error?: string;
 }
 
-function normalizeClientBaseUrl(rawBase: string): string {
+export function normalizeClientBaseUrl(rawBase: string): string {
   let candidate = rawBase.trim();
   if (!candidate) return '';
   if (!/^https?:\/\//i.test(candidate)) {
     candidate = `http://${candidate}`;
   }
   const parsed = new URL(candidate);
-  parsed.pathname = parsed.pathname.replace(/\/+$/, '').replace(/\/webservice$/i, '');
-  parsed.search = '';
-  parsed.hash = '';
-  return `${parsed.origin}${parsed.pathname}`;
+  // Strip accidental trailing /WebService or full endpoint suffix, and avoid URL.pathname returning '/'
+  const cleanPath = parsed.pathname
+    .replace(/\/+$/, '')
+    .replace(/\/webservice(?:\/.*)?$/i, '')
+    .replace(/\/+$/, '');
+  return `${parsed.origin}${cleanPath}`;
+}
+
+export function buildNormalizedDapodikUrl(
+  rawBase: string,
+  endpoint: string,
+  npsn: string
+): string | null {
+  try {
+    const base = normalizeClientBaseUrl(rawBase);
+    if (!base) return null;
+    const ep = endpoint.startsWith('/') ? endpoint : `/${endpoint}`;
+    const url = new URL(`${base}${ep}`);
+    const trimmedNpsn = npsn.trim();
+    if (trimmedNpsn && !url.searchParams.has('npsn')) {
+      url.searchParams.set('npsn', trimmedNpsn);
+    }
+    return url.toString();
+  } catch {
+    return null;
+  }
 }
 
 function cleanBearerToken(rawToken: string): string {
@@ -159,13 +181,19 @@ export async function callDapodikWebService(
         data,
       };
     } catch (err) {
+      const isHttpsPage =
+        typeof window !== 'undefined' && window.location.protocol === 'https:';
+      const isHttpTarget = url.protocol === 'http:';
+      const detail = err instanceof Error ? err.message : String(err);
+      const message =
+        isHttpsPage && isHttpTarget
+          ? `Browser memblokir akses dari halaman HTTPS ke Dapodik HTTP lokal (${url.host}) karena kebijakan keamanan Mixed Content / CORS / Private Network Access. Gunakan "Impor / Tempel JSON Dapodik" di bawah atau jalankan aplikasi X-Degan Rapor secara lokal di PC operator (http://localhost:3000).`
+          : `Koneksi langsung diblokir browser (CORS) atau WebService Dapodik belum aktif di ${url.host}: ${detail}`;
       return {
         ok: false,
         status: 0,
         targetUrl: url.toString(),
-        error: `Koneksi langsung diblokir browser (CORS/Mixed Content/HTTPS ke HTTP lokal) atau Dapodik belum aktif: ${
-          err instanceof Error ? err.message : String(err)
-        }`,
+        error: message,
       };
     }
   }
@@ -406,6 +434,94 @@ export function mapDapodikPesertaDidikToLocal(
   }
 
   return { merged: result, added, updated };
+}
+
+export function importDapodikJsonPayload(
+  rawInput: unknown,
+  snapshot: ERaporDatabaseSnapshot
+): {
+  sekolah: SekolahInfo;
+  kelas: Kelas[];
+  siswa: Siswa[];
+  totalImported: number;
+  summary: string[];
+} {
+  let nextSekolah = snapshot.sekolah;
+  let nextKelas = snapshot.kelas;
+  let nextSiswa = snapshot.siswa;
+  let totalImported = 0;
+  const summary: string[] = [];
+
+  if (!rawInput || typeof rawInput !== 'object') {
+    return { sekolah: nextSekolah, kelas: nextKelas, siswa: nextSiswa, totalImported, summary };
+  }
+
+  const parsed = rawInput as Record<string, unknown>;
+  const hasCombinedKeys =
+    Boolean(parsed.sekolah) ||
+    Boolean(parsed.rombongan_belajar) ||
+    Boolean(parsed.rombel) ||
+    Boolean(parsed.peserta_didik);
+
+  if (hasCombinedKeys) {
+    if (parsed.sekolah) {
+      const s = mapDapodikSekolahToLocal(parsed.sekolah, nextSekolah);
+      if (s) {
+        nextSekolah = s;
+        totalImported++;
+        summary.push(`Sekolah: ${s.namaSekolah}`);
+      }
+    }
+    if (parsed.rombongan_belajar || parsed.rombel) {
+      const r = mapDapodikRombelToLocal(parsed.rombongan_belajar ?? parsed.rombel, nextKelas);
+      nextKelas = r.merged;
+      totalImported += r.added + r.updated;
+      summary.push(`Rombel: +${r.added} / ${r.updated} diperbarui`);
+    }
+    if (parsed.peserta_didik) {
+      const p = mapDapodikPesertaDidikToLocal(parsed.peserta_didik, nextSiswa, nextKelas);
+      nextSiswa = p.merged;
+      totalImported += p.added + p.updated;
+      summary.push(`Siswa: +${p.added} / ${p.updated} diperbarui`);
+    }
+    return { sekolah: nextSekolah, kelas: nextKelas, siswa: nextSiswa, totalImported, summary };
+  }
+
+  // Auto-detect single Dapodik WebService response ({ rows: [...] } or array or object)
+  const rows = extractRows(parsed.rows ?? parsed.data ?? rawInput);
+  const sample = rows[0];
+  if (sample) {
+    if ('nisn' in sample || 'peserta_didik_id' in sample || 'nama_peserta_didik' in sample || 'nipd' in sample) {
+      const p = mapDapodikPesertaDidikToLocal(rows, nextSiswa, nextKelas);
+      nextSiswa = p.merged;
+      totalImported += p.added + p.updated;
+      summary.push(`Siswa: +${p.added} / ${p.updated} diperbarui`);
+    } else if (
+      'rombongan_belajar_id' in sample ||
+      'tingkat_pendidikan_id' in sample ||
+      'jenis_rombel' in sample ||
+      'nama_rombel' in sample
+    ) {
+      const r = mapDapodikRombelToLocal(rows, nextKelas);
+      nextKelas = r.merged;
+      totalImported += r.added + r.updated;
+      summary.push(`Rombel: +${r.added} / ${r.updated} diperbarui`);
+    } else if ('npsn' in sample || 'nama_kepala_sekolah' in sample || 'kode_pos' in sample || 'bentuk_pendidikan_id' in sample) {
+      const s = mapDapodikSekolahToLocal(rows, nextSekolah);
+      if (s) {
+        nextSekolah = s;
+        totalImported++;
+        summary.push(`Sekolah: ${s.namaSekolah}`);
+      }
+    } else {
+      const p = mapDapodikPesertaDidikToLocal(rows, nextSiswa, nextKelas);
+      nextSiswa = p.merged;
+      totalImported += p.added + p.updated;
+      summary.push(`Siswa: +${p.added} / ${p.updated} diperbarui`);
+    }
+  }
+
+  return { sekolah: nextSekolah, kelas: nextKelas, siswa: nextSiswa, totalImported, summary };
 }
 
 export function buildDapodikNilaiPayload(snapshot: ERaporDatabaseSnapshot) {

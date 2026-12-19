@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   Activity,
+  Check,
+  Copy,
   Download,
   Eye,
   EyeOff,
@@ -11,9 +13,11 @@ import {
   Upload,
 } from 'lucide-react';
 import {
+  buildNormalizedDapodikUrl,
   callDapodikWebService,
   downloadDapodikCsvPackage,
   downloadDapodikJsonPackage,
+  importDapodikJsonPayload,
   mapDapodikPesertaDidikToLocal,
   mapDapodikRombelToLocal,
   mapDapodikSekolahToLocal,
@@ -51,6 +55,9 @@ export function DapodikView({
   }));
   const [showToken, setShowToken] = useState(false);
   const [busyAction, setBusyAction] = useState<string | null>(null);
+  const [copiedPs, setCopiedPs] = useState(false);
+  const [showPasteJson, setShowPasteJson] = useState(false);
+  const [pastedJson, setPastedJson] = useState('');
   const [statusBanner, setStatusBanner] = useState<{
     ok: boolean;
     message: string;
@@ -74,6 +81,35 @@ export function DapodikView({
     !['localhost', '127.0.0.1'].includes(window.location.hostname) &&
     !window.location.hostname.startsWith('192.168.') &&
     !window.location.hostname.startsWith('10.');
+
+  const previewSekolahUrl = buildNormalizedDapodikUrl(
+    form.baseUrl || 'http://localhost:5774',
+    '/WebService/getSekolah',
+    form.npsn || snapshot.sekolah.npsn || ''
+  );
+
+  const powerShellCommand = (() => {
+    const safeBase = (form.baseUrl.trim() || 'http://localhost:5774')
+      .replace(/\/+$/, '')
+      .replace(/\/webservice(?:\/.*)?$/i, '')
+      .replace(/\/+$/, '')
+      .replace(/'/g, "''");
+    const safeNpsn = (form.npsn.trim() || snapshot.sekolah.npsn || 'NPSN_SEKOLAH').replace(/'/g, "''");
+    return `$base='${safeBase}'; $npsn='${safeNpsn}'; $tok=Read-Host 'Tempel Token WebService Dapodik'; $h=@{Authorization="Bearer $tok"}; $out=@{sekolah=(Invoke-RestMethod "$base/WebService/getSekolah?npsn=$npsn" -Headers $h); rombongan_belajar=(Invoke-RestMethod "$base/WebService/getRombonganBelajar?npsn=$npsn" -Headers $h); peserta_didik=(Invoke-RestMethod "$base/WebService/getPesertaDidik?npsn=$npsn" -Headers $h)}; $out | ConvertTo-Json -Depth 10 | Set-Content "$HOME\\Desktop\\dapodik_import.json" -Encoding UTF8; Write-Host 'Selesai! File tersimpan di Desktop: dapodik_import.json'`;
+  })();
+
+  const handleCopyPowerShell = async () => {
+    try {
+      await navigator.clipboard.writeText(powerShellCommand);
+      setCopiedPs(true);
+      setTimeout(() => setCopiedPs(false), 2500);
+    } catch {
+      setStatusBanner({
+        ok: false,
+        message: 'Tidak dapat menyalin otomatis. Silakan blok lalu salin perintah PowerShell secara manual.',
+      });
+    }
+  };
 
   const createLog = (
     action: string,
@@ -322,58 +358,59 @@ export function DapodikView({
     setBusyAction(null);
   };
 
+  const applyJsonImportText = (rawText: string, sourceName: string) => {
+    try {
+      const parsed = JSON.parse(rawText) as unknown;
+      const result = importDapodikJsonPayload(parsed, snapshot);
+      if (result.totalImported === 0) {
+        const msg = `File/teks JSON terbaca, namun tidak ditemukan data sekolah, rombel, atau siswa yang cocok (${sourceName}).`;
+        setStatusBanner({ ok: false, message: msg });
+        onApplyDapodikSync({
+          log: createLog('Impor JSON Dapodik', sourceName, 'file', 'error', 0, msg),
+        });
+        return;
+      }
+      const msg = `Berhasil mengimpor ${result.totalImported} record (${result.summary.join(' · ')}) dari ${sourceName}.`;
+      setStatusBanner({ ok: true, message: msg });
+      setPastedJson('');
+      setShowPasteJson(false);
+      onApplyDapodikSync({
+        sekolah: result.sekolah,
+        kelas: result.kelas,
+        siswa: result.siswa,
+        lastSyncAt: new Date().toISOString(),
+        log: createLog('Impor JSON Dapodik', sourceName, 'file', 'success', result.totalImported, msg),
+      });
+    } catch {
+      const msg = 'Gagal membaca JSON Dapodik. Pastikan struktur JSON valid dan lengkap.';
+      setStatusBanner({ ok: false, message: msg });
+      onApplyDapodikSync({
+        log: createLog('Impor JSON Dapodik', sourceName, 'file', 'error', 0, msg),
+      });
+    }
+  };
+
   const handleImportDapodikJsonFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
     try {
       const text = await file.text();
-      const parsed = JSON.parse(text) as Record<string, unknown>;
-
-      let nextSekolah = snapshot.sekolah;
-      let nextKelas = snapshot.kelas;
-      let nextSiswa = snapshot.siswa;
-      let totalImported = 0;
-
-      if (parsed.sekolah) {
-        const s = mapDapodikSekolahToLocal(parsed.sekolah, nextSekolah);
-        if (s) {
-          nextSekolah = s;
-          totalImported++;
-        }
-      }
-      if (parsed.rombongan_belajar || parsed.rombel) {
-        const r = mapDapodikRombelToLocal(parsed.rombongan_belajar ?? parsed.rombel, nextKelas);
-        nextKelas = r.merged;
-        totalImported += r.added + r.updated;
-      }
-      if (parsed.peserta_didik || parsed.rows || Array.isArray(parsed)) {
-        const p = mapDapodikPesertaDidikToLocal(
-          parsed.peserta_didik ?? parsed.rows ?? parsed,
-          nextSiswa,
-          nextKelas
-        );
-        nextSiswa = p.merged;
-        totalImported += p.added + p.updated;
-      }
-
-      const msg = `Berhasil mengimpor ${totalImported} record dari file JSON Dapodik (${file.name}).`;
-      setStatusBanner({ ok: true, message: msg });
-      onApplyDapodikSync({
-        sekolah: nextSekolah,
-        kelas: nextKelas,
-        siswa: nextSiswa,
-        lastSyncAt: new Date().toISOString(),
-        log: createLog('Impor File JSON Dapodik', file.name, 'file', 'success', totalImported, msg),
-      });
-    } catch {
-      const msg = 'Gagal membaca file JSON Dapodik. Pastikan struktur JSON valid.';
-      setStatusBanner({ ok: false, message: msg });
-      onApplyDapodikSync({
-        log: createLog('Impor File JSON Dapodik', file.name, 'file', 'error', 0, msg),
-      });
+      applyJsonImportText(text, file.name);
     } finally {
       e.target.value = '';
     }
+  };
+
+  const handleImportPastedJson = () => {
+    const trimmed = pastedJson.trim();
+    if (!trimmed) {
+      setStatusBanner({
+        ok: false,
+        message: 'Tempel terlebih dahulu isi JSON respon dari WebService Dapodik.',
+      });
+      return;
+    }
+    applyJsonImportText(trimmed, 'JSON Tempel Langsung');
   };
 
   const handleExportJson = () => {
@@ -422,13 +459,46 @@ export function DapodikView({
       )}
 
       {isCloudHost && isLocalHostTarget && (
-        <div className="flex items-start gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-900">
+        <div className="flex items-start gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3.5 text-xs text-amber-900">
           <Info className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
-          <div className="leading-relaxed">
-            <p className="font-bold">Catatan penting untuk URL <span className="font-mono">localhost:5774</span></p>
-            <p className="mt-0.5">
-              Anda sedang membuka aplikasi dari server cloud, sehingga mode <strong>Server Bridge PC (Proxy)</strong> tidak bisa menjangkau Dapodik di laptop Anda. Untuk terhubung langsung ke Dapodik lokal, jalankan X-Degan Rapor di PC operator (<span className="font-mono">npm run dev</span> / <span className="font-mono">npm run start</span>), atau gunakan fitur <strong>Impor File JSON Dapodik</strong> di bawah.
+          <div className="min-w-0 flex-1 space-y-2 leading-relaxed">
+            <p className="font-bold">
+              Kenapa <span className="font-mono">localhost:5774</span> tidak bisa diakses langsung dari halaman cloud HTTPS?
             </p>
+            <p>
+              Server cloud tidak dapat menjangkau laptop Anda, dan browser memblokir koneksi langsung dari <strong>HTTPS</strong> ke <strong>HTTP lokal</strong> (<em>Mixed Content / CORS</em>). Gunakan salah satu cara berikut:
+            </p>
+            <ol className="list-decimal space-y-1 pl-4">
+              <li>
+                <strong>Cara tercepat (dari halaman ini):</strong> salin perintah PowerShell di bawah, jalankan di Windows pada PC Dapodik, lalu impor file <span className="font-mono font-semibold">dapodik_import.json</span> dari Desktop.
+              </li>
+              <li>
+                <strong>Koneksi langsung otomatis:</strong> jalankan X-Degan Rapor di PC operator sekolah (<span className="font-mono">npm run dev</span> / <span className="font-mono">npm run start</span>), lalu pakai mode <strong>Server Bridge PC (Proxy)</strong>.
+              </li>
+            </ol>
+            <div className="rounded-lg border border-amber-300/80 bg-white p-2.5">
+              <div className="mb-1.5 flex items-center justify-between gap-2">
+                <span className="text-[11px] font-semibold text-slate-700">
+                  Perintah PowerShell (Windows) → Simpan ke Desktop/dapodik_import.json
+                </span>
+                <button
+                  type="button"
+                  onClick={handleCopyPowerShell}
+                  className="inline-flex items-center gap-1 rounded-md bg-amber-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-amber-700 shrink-0"
+                >
+                  {copiedPs ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
+                  {copiedPs ? 'Tersalin' : 'Salin Perintah'}
+                </button>
+              </div>
+              <pre className="overflow-x-auto rounded bg-slate-900 px-3 py-2 font-mono text-[10px] leading-relaxed text-emerald-300">
+                {powerShellCommand}
+              </pre>
+            </div>
+            {previewSekolahUrl && (
+              <p className="text-[11px] text-amber-800">
+                Preview endpoint normal: <span className="font-mono">{previewSekolahUrl}</span>
+              </p>
+            )}
           </div>
         </div>
       )}
@@ -579,18 +649,46 @@ export function DapodikView({
             </button>
           </div>
 
-          <div className="border-t border-slate-100 pt-4">
-            <p className="text-xs font-medium text-slate-700 mb-2">
-              Atau Impor File JSON Hasil Ekspor Dapodik (Mode Tanpa Jaringan):
+          <div className="border-t border-slate-100 pt-4 space-y-2.5">
+            <p className="text-xs font-medium text-slate-700">
+              Atau Impor File / Tempel JSON Hasil Dapodik (Berhasil Tanpa CORS):
             </p>
-            <button
-              type="button"
-              onClick={() => jsonFileRef.current?.click()}
-              className="inline-flex items-center gap-2 rounded-lg border border-slate-300 bg-slate-50 px-3.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-100"
-            >
-              <Upload className="h-3.5 w-3.5" />
-              Pilih File JSON Dapodik (.json)
-            </button>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => jsonFileRef.current?.click()}
+                className="inline-flex items-center gap-2 rounded-lg border border-slate-300 bg-slate-50 px-3.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-100"
+              >
+                <Upload className="h-3.5 w-3.5" />
+                Pilih File JSON Dapodik (.json)
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowPasteJson((v) => !v)}
+                className="inline-flex items-center gap-2 rounded-lg border border-blue-200 bg-blue-50 px-3.5 py-2 text-xs font-medium text-[#0f4494] hover:bg-blue-100"
+              >
+                {showPasteJson ? 'Tutup Kolom Tempel JSON' : 'Tempel JSON Respon Langsung'}
+              </button>
+            </div>
+            {showPasteJson && (
+              <div className="space-y-2 rounded-lg border border-slate-200 bg-slate-50 p-3">
+                <textarea
+                  rows={5}
+                  value={pastedJson}
+                  onChange={(e) => setPastedJson(e.target.value)}
+                  placeholder='Tempel respon JSON dari getSekolah, getRombonganBelajar, getPesertaDidik, atau gabungan {"sekolah":..., "rombongan_belajar":..., "peserta_didik":...}'
+                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 font-mono text-[11px] text-slate-800 focus:border-[#0f4494] focus:outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={handleImportPastedJson}
+                  className="inline-flex items-center gap-2 rounded-lg bg-[#0f4494] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#0b3473]"
+                >
+                  <Upload className="h-3.5 w-3.5" />
+                  Proses &amp; Impor JSON
+                </button>
+              </div>
+            )}
             <input
               ref={jsonFileRef}
               type="file"
