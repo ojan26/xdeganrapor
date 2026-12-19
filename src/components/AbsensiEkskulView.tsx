@@ -1,4 +1,13 @@
-import { Plus, Sparkles, Trash2 } from 'lucide-react';
+import { useRef, useState } from 'react';
+import {
+  AlertCircle,
+  CheckCircle2,
+  Download,
+  Plus,
+  Sparkles,
+  Trash2,
+  Upload,
+} from 'lucide-react';
 import type {
   CatatanSiswa,
   EkskulItem,
@@ -6,6 +15,10 @@ import type {
   SekolahInfo,
   Siswa,
 } from '../types/erapor';
+import {
+  downloadCatatanExcelTemplate,
+  importCatatanFromExcelFile,
+} from '../utils/excelHelpers';
 import { buildCatatanId } from '../utils/gradeHelpers';
 
 interface AbsensiEkskulViewProps {
@@ -30,6 +43,10 @@ export function AbsensiEkskulView({
   onSelectKelas,
   onSaveCatatanList,
 }: AbsensiEkskulViewProps) {
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const [importing, setImporting] = useState(false);
+  const [notice, setNotice] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+
   const activeKelas = kelasList.find((k) => k.id === selectedKelasId) ?? kelasList[0];
   const studentsInClass = activeKelas
     ? siswaList.filter((s) => s.kelasId === activeKelas.id)
@@ -114,6 +131,63 @@ export function AbsensiEkskulView({
       }
     }
     onSaveCatatanList(Array.from(nextMap.values()));
+    setNotice({
+      type: 'ok',
+      text: `Template kokurikuler berhasil diisikan ke siswa yang masih kosong di ${activeKelas?.nama ?? 'kelas ini'}.`,
+    });
+  };
+
+  const handleDownloadTemplate = () => {
+    if (!activeKelas) return;
+    downloadCatatanExcelTemplate(
+      sekolah,
+      activeKelas,
+      studentsInClass,
+      catatanList,
+      DEFAULT_KOKURIKULER_TEMPLATE
+    );
+    setNotice({
+      type: 'ok',
+      text: `Template Excel ${activeKelas.nama} berhasil diunduh. Silakan isi lalu unggah kembali melalui tombol Import Excel.`,
+    });
+  };
+
+  const handleImportFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+
+    setImporting(true);
+    setNotice(null);
+    try {
+      const { nextList, imported, skipped } = await importCatatanFromExcelFile(
+        file,
+        sekolah,
+        siswaList,
+        catatanList
+      );
+      if (imported === 0) {
+        setNotice({
+          type: 'err',
+          text: 'Tidak ada baris siswa yang cocok. Pastikan kolom NISN, NIS, atau Nama Siswa sesuai dengan Data Siswa.',
+        });
+      } else {
+        onSaveCatatanList(nextList);
+        const skippedMsg =
+          skipped > 0 ? ` (${skipped} baris dilewati karena siswa tidak ditemukan)` : '';
+        setNotice({
+          type: 'ok',
+          text: `Berhasil mengimpor data Kokurikuler, Ekskul, Absensi & Catatan untuk ${imported} siswa${skippedMsg}.`,
+        });
+      }
+    } catch {
+      setNotice({
+        type: 'err',
+        text: 'Gagal membaca file Excel/CSV. Gunakan template .xlsx yang disediakan.',
+      });
+    } finally {
+      setImporting(false);
+    }
   };
 
   if (!activeKelas) {
@@ -125,38 +199,92 @@ export function AbsensiEkskulView({
   }
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between border-b border-slate-200 pb-5">
-        <div>
-          <h1 className="text-xl font-bold text-slate-900">
-            Kokurikuler, Ekstrakurikuler, Absensi & Catatan
-          </h1>
-          <p className="mt-1 text-sm text-slate-600">
-            Semester {sekolah.semester} · Tahun Ajaran {sekolah.tahunAjaran}
-          </p>
+    <div className="space-y-5">
+      <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs space-y-4">
+        <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+          <div>
+            <h1 className="text-xl font-bold text-slate-900">
+              Kokurikuler, Ekstrakurikuler, Absensi &amp; Catatan
+            </h1>
+            <p className="mt-1 text-xs sm:text-sm text-slate-600">
+              Semester {sekolah.semester} · Tahun Ajaran {sekolah.tahunAjaran} · {studentsInClass.length} siswa di {activeKelas.nama}
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <select
+              value={activeKelas.id}
+              onChange={(e) => onSelectKelas(e.target.value)}
+              className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs sm:text-sm font-medium text-slate-900 focus:border-[#0f4494] focus:outline-none"
+            >
+              {kelasList.map((k) => (
+                <option key={k.id} value={k.id}>
+                  {k.nama}
+                </option>
+              ))}
+            </select>
+          </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
+        {/* Excel Template & Import Toolbar */}
+        <div className="flex flex-wrap items-center gap-2.5 border-t border-slate-100 pt-4">
+          <button
+            type="button"
+            onClick={handleDownloadTemplate}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50 px-3.5 py-2 text-xs font-semibold text-[#0f4494] hover:bg-blue-100 transition-colors whitespace-nowrap"
+          >
+            <Download className="h-3.5 w-3.5" />
+            Unduh Template Excel (.xlsx)
+          </button>
+
+          <button
+            type="button"
+            onClick={() => fileInputRef.current?.click()}
+            disabled={importing}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-[#0f4494] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#0b3473] disabled:opacity-60 transition-colors whitespace-nowrap"
+          >
+            <Upload className="h-3.5 w-3.5" />
+            {importing ? 'Mengimpor...' : 'Import Excel / CSV'}
+          </button>
+
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept=".xlsx,.xls,.csv"
+            onChange={handleImportFile}
+            className="hidden"
+          />
+
           <button
             type="button"
             onClick={handleFillKokurikulerClass}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition-colors whitespace-nowrap"
           >
-            <Sparkles className="h-3.5 w-3.5 text-blue-700" />
+            <Sparkles className="h-3.5 w-3.5 text-[#0f4494]" />
             Isi Template Kokurikuler Kosong
           </button>
-          <select
-            value={activeKelas.id}
-            onChange={(e) => onSelectKelas(e.target.value)}
-            className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-blue-700 focus:outline-none"
-          >
-            {kelasList.map((k) => (
-              <option key={k.id} value={k.id}>
-                {k.nama}
-              </option>
-            ))}
-          </select>
         </div>
+
+        <p className="text-[11.5px] text-slate-500">
+          Template Excel otomatis memuat daftar siswa &amp; data yang sudah tersimpan (kolom <strong>Sakit, Izin, Alpa, Status Kenaikan, Kokurikuler, Ekskul 1–3, Catatan Wali Kelas, Tanggapan Orang Tua</strong>). Edit di Excel lalu impor kembali sekaligus satu kelas.
+        </p>
+
+        {notice && (
+          <div
+            className={`flex items-start gap-2 rounded-xl border px-3.5 py-2.5 text-xs font-medium ${
+              notice.type === 'ok'
+                ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                : 'border-rose-200 bg-rose-50 text-rose-800'
+            }`}
+          >
+            {notice.type === 'ok' ? (
+              <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />
+            ) : (
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-600" />
+            )}
+            <span>{notice.text}</span>
+          </div>
+        )}
       </div>
 
       <div className="space-y-4">
@@ -242,7 +370,7 @@ export function AbsensiEkskulView({
                     onClick={() =>
                       upsertCatatan({ ...cat, kokurikuler: DEFAULT_KOKURIKULER_TEMPLATE })
                     }
-                    className="text-xs font-medium text-blue-800 hover:underline"
+                    className="text-xs font-semibold text-[#0f4494] hover:underline"
                   >
                     Gunakan Template
                   </button>
@@ -252,7 +380,7 @@ export function AbsensiEkskulView({
                   value={cat.kokurikuler ?? ''}
                   onChange={(e) => upsertCatatan({ ...cat, kokurikuler: e.target.value })}
                   placeholder="Pada semester ini, ananda menunjukkan capaian yang baik dalam penguatan profil lulusan..."
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs text-slate-900 focus:border-blue-700 focus:outline-none"
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs text-slate-900 focus:border-[#0f4494] focus:outline-none"
                 />
               </div>
 
@@ -260,12 +388,12 @@ export function AbsensiEkskulView({
               <div className="space-y-2">
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-medium text-slate-700">
-                    Ekstrakurikuler (ditampilkan 2 kolom di rapor: Ekstrakurikuler & Keterangan)
+                    Ekstrakurikuler (ditampilkan 2 kolom di rapor: Ekstrakurikuler &amp; Keterangan)
                   </span>
                   <button
                     type="button"
                     onClick={() => handleAddEkskul(s.id)}
-                    className="inline-flex items-center gap-1 text-xs font-medium text-blue-800 hover:underline"
+                    className="inline-flex items-center gap-1 text-xs font-semibold text-[#0f4494] hover:underline"
                   >
                     <Plus className="h-3.5 w-3.5" />
                     Tambah Ekskul

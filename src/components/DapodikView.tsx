@@ -376,7 +376,7 @@ export function DapodikView({
               required
               value={form.npsn}
               onChange={(e) => setForm({ ...form, npsn: e.target.value })}
-              placeholder="20104512"
+              placeholder="Masukkan 8 digit NPSN"
               className="w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-sm text-slate-900 focus:border-blue-700 focus:outline-none"
             />
           </div>

@@ -453,7 +453,7 @@ export function SekolahKelasView({
                   type="text"
                   value={formSekolah.kepalaSekolah}
                   onChange={(e) => setFormSekolah({ ...formSekolah, kepalaSekolah: e.target.value })}
-                  placeholder="Contoh: M. Hodri, S.Pd"
+                  placeholder="Contoh: Dulmawi Arsi, M.Pd"
                   className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-[#0f4494] focus:outline-none"
                 />
               </div>
@@ -466,7 +466,7 @@ export function SekolahKelasView({
                   type="text"
                   value={formSekolah.nipKepalaSekolah}
                   onChange={(e) => setFormSekolah({ ...formSekolah, nipKepalaSekolah: e.target.value })}
-                  placeholder="198008212014071002"
+                  placeholder="Masukkan 18 digit NIP"
                   className="w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-sm text-slate-900 focus:border-[#0f4494] focus:outline-none"
                 />
               </div>
@@ -522,7 +522,7 @@ export function SekolahKelasView({
                   type="text"
                   value={formSekolah.tempatTerbit}
                   onChange={(e) => setFormSekolah({ ...formSekolah, tempatTerbit: e.target.value })}
-                  placeholder="Contoh: Bangkalan"
+                  placeholder="Contoh: Sumenep"
                   className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-[#0f4494] focus:outline-none"
                 />
               </div>

@@ -1,4 +1,4 @@
-import { createEmptySnapshot, createInitialSnapshot } from '../data/defaultData';
+import { createEmptySnapshot, createInitialSnapshot, DEFAULT_SEKOLAH } from '../data/defaultData';
 import type { ERaporDatabaseSnapshot } from '../types/erapor';
 
 const DB_NAME = 'ERaporSD_OfflineDB';
@@ -6,6 +6,47 @@ const DB_VERSION = 1;
 const STORE_NAME = 'snapshot_store';
 const RECORD_KEY = 'main_database';
 const FALLBACK_LS_KEY = 'erapor_sd_offline_fallback_v1';
+
+function migrateLegacySampleSekolah(snapshot: ERaporDatabaseSnapshot): {
+  snapshot: ERaporDatabaseSnapshot;
+  migrated: boolean;
+} {
+  const s = snapshot.sekolah;
+  if (
+    s &&
+    s.namaSekolah === 'SD Negeri 01 Nusantara' &&
+    s.kepalaSekolah === 'Dra. Hj. Siti Aminah, M.Pd.'
+  ) {
+    return {
+      snapshot: {
+        ...snapshot,
+        sekolah: {
+          ...s,
+          namaSekolah: DEFAULT_SEKOLAH.namaSekolah,
+          npsn: s.npsn === '20104512' ? '' : s.npsn,
+          nss: s.nss === '101016004012' ? '' : s.nss,
+          alamat: DEFAULT_SEKOLAH.alamat,
+          kelurahan: DEFAULT_SEKOLAH.kelurahan,
+          kecamatan: DEFAULT_SEKOLAH.kecamatan,
+          kabupatenKota: DEFAULT_SEKOLAH.kabupatenKota,
+          provinsi: DEFAULT_SEKOLAH.provinsi,
+          kodePos: s.kodePos === '10310' ? '' : s.kodePos,
+          email: s.email === 'info@sdn01nusantara.sch.id' ? '' : s.email,
+          website: s.website === 'https://sdn01nusantara.sch.id' ? '' : s.website,
+          kepalaSekolah: DEFAULT_SEKOLAH.kepalaSekolah,
+          nipKepalaSekolah: s.nipKepalaSekolah === '196905141994032005' ? '' : s.nipKepalaSekolah,
+          tempatTerbit: DEFAULT_SEKOLAH.tempatTerbit,
+        },
+        dapodikConfig:
+          snapshot.dapodikConfig?.npsn === '20104512'
+            ? { ...snapshot.dapodikConfig, npsn: '' }
+            : snapshot.dapodikConfig,
+      },
+      migrated: true,
+    };
+  }
+  return { snapshot, migrated: false };
+}
 
 function hasIndexedDB(): boolean {
   return typeof window !== 'undefined' && 'indexedDB' in window;
@@ -45,7 +86,11 @@ export async function loadOfflineDatabase(): Promise<{
       db.close();
 
       if (existing && existing.sekolah) {
-        return { snapshot: existing, storageEngine: 'IndexedDB', isFirstRun: false };
+        const result = migrateLegacySampleSekolah(existing);
+        if (result.migrated) {
+          await saveOfflineDatabase(result.snapshot);
+        }
+        return { snapshot: result.snapshot, storageEngine: 'IndexedDB', isFirstRun: false };
       }
 
       const initial = createInitialSnapshot();
@@ -61,7 +106,11 @@ export async function loadOfflineDatabase(): Promise<{
     try {
       const parsed = JSON.parse(raw) as ERaporDatabaseSnapshot;
       if (parsed && parsed.sekolah) {
-        return { snapshot: parsed, storageEngine: 'LocalStorage', isFirstRun: false };
+        const result = migrateLegacySampleSekolah(parsed);
+        if (result.migrated) {
+          window.localStorage.setItem(FALLBACK_LS_KEY, JSON.stringify(result.snapshot));
+        }
+        return { snapshot: result.snapshot, storageEngine: 'LocalStorage', isFirstRun: false };
       }
     } catch {
       // Ignore corrupt fallback

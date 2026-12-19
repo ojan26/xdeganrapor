@@ -28,7 +28,15 @@ import {
   WifiOff,
   X,
 } from 'lucide-react';
-import { DonasiModal } from './components/DonasiModal';
+import { DonasiBannerCard, DonasiModal } from './components/DonasiModal';
+import {
+  OfflineIndicator,
+  PWA_DISMISS_KEY,
+  PWAInstallButton,
+  PWAInstallModal,
+} from './components/PWAInstallModal';
+import { WhatsAppFloatingWidget } from './components/WhatsAppChatButton';
+import { usePWAInstall } from './hooks/usePWAInstall';
 import { AbsensiEkskulView } from './components/AbsensiEkskulView';
 import { CetakCoverView } from './components/CetakCoverView';
 import { CetakRaporView } from './components/CetakRaporView';
@@ -76,9 +84,9 @@ const TAB_LABELS: Record<ActiveTab, string> = {
   nilai: 'Input Nilai Rapor',
   import_nilai: 'Import Nilai Rapor',
   nilai_tersimpan: 'Nilai Tersimpan',
-  ekskul: 'Input Nilai Ekskul',
+  ekskul: 'Kokurikuler, Ekskul & Absensi',
   cek_penilaian: 'Cek Penilaian',
-  absensi: 'Kokurikuler & Absensi',
+  absensi: 'Kokurikuler, Ekskul & Absensi',
   cek_penilaian_kelas: 'Cek Penilaian Kelas',
   perkembangan_nilai: 'Perkembangan Nilai',
   cetak_cover: 'Cover & Pelengkap',
@@ -96,6 +104,8 @@ export default function App() {
   const [tpInitialMapelId, setTpInitialMapelId] = useState<string>('');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [donasiOpen, setDonasiOpen] = useState(false);
+  const [pwaModalOpen, setPwaModalOpen] = useState(false);
+  const pwa = usePWAInstall();
 
   const [openInputGroup, setOpenInputGroup] = useState(true);
 
@@ -113,6 +123,48 @@ export default function App() {
       mounted = false;
     };
   }, []);
+
+  useEffect(() => {
+    if (pwa.isInstalled) return;
+    const params = new URLSearchParams(window.location.search);
+    const forceInstallView = params.get('install') === '1';
+    if (!forceInstallView) {
+      try {
+        const dismissedAt = Number(window.localStorage.getItem(PWA_DISMISS_KEY) || '0');
+        const oneDayMs = 24 * 60 * 60 * 1000;
+        if (dismissedAt && Date.now() - dismissedAt < oneDayMs) {
+          return;
+        }
+      } catch {
+        // Ignore storage access errors
+      }
+    }
+    const timer = window.setTimeout(() => {
+      setPwaModalOpen(true);
+    }, forceInstallView ? 300 : 2200);
+    return () => window.clearTimeout(timer);
+  }, [pwa.isInstalled]);
+
+  const handleClosePwaModal = (suppressForDay?: boolean) => {
+    setPwaModalOpen(false);
+    if (suppressForDay) {
+      try {
+        window.localStorage.setItem(PWA_DISMISS_KEY, String(Date.now()));
+      } catch {
+        // Ignore storage access errors
+      }
+    }
+  };
+
+  const handleInstallButtonClick = async () => {
+    if (pwa.isInstallable) {
+      const outcome = await pwa.install();
+      if (outcome === 'accepted' || outcome === 'dismissed') {
+        return;
+      }
+    }
+    setPwaModalOpen(true);
+  };
 
   const persistSnapshot = (next: ERaporDatabaseSnapshot) => {
     setSnapshot(next);
@@ -282,11 +334,11 @@ export default function App() {
           <button
             type="button"
             onClick={() => handleNavigate('absensi')}
-            className={simpleItemClass(activeTab === 'absensi')}
+            className={simpleItemClass(activeTab === 'absensi' || activeTab === 'ekskul')}
           >
             <span className="flex items-center gap-3 min-w-0">
               <ClipboardCheck className="h-4 w-4 shrink-0" />
-              <span className="truncate">Kokurikuler &amp; Absensi</span>
+              <span className="truncate">Kokurikuler, Ekskul &amp; Absensi</span>
             </span>
           </button>
 
@@ -360,17 +412,6 @@ export default function App() {
             <span className="flex items-center gap-3 min-w-0">
               <BookMarked className="h-4 w-4 shrink-0" />
               <span className="truncate">Nilai Tersimpan</span>
-            </span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => handleNavigate('ekskul')}
-            className={simpleItemClass(activeTab === 'ekskul')}
-          >
-            <span className="flex items-center gap-3 min-w-0">
-              <FilePlus2 className="h-4 w-4 shrink-0" />
-              <span className="truncate">Input Nilai Ekskul</span>
             </span>
           </button>
 
@@ -551,6 +592,12 @@ export default function App() {
               </label>
             )}
 
+            <PWAInstallButton
+              onClick={handleInstallButtonClick}
+              isInstalled={pwa.isInstalled}
+              isInstallable={pwa.isInstallable}
+            />
+
             <button
               type="button"
               onClick={() => downloadDatabaseBackupFile(snapshot)}
@@ -583,14 +630,14 @@ export default function App() {
         </header>
 
         {/* Main Viewport */}
-        <main className="flex-1 px-4 py-5 sm:px-6 sm:py-6">
-          <div className="mx-auto max-w-6xl">
+        <main className="flex-1 px-4 py-5 pb-24 sm:px-6 sm:py-6 sm:pb-24">
+          <div className="mx-auto max-w-6xl space-y-5">
+            <DonasiBannerCard onOpenDonasi={() => setDonasiOpen(true)} />
             {activeTab === 'ringkasan' && (
               <RingkasanView
                 snapshot={snapshot}
                 storageEngine={storageEngine}
                 onNavigate={handleNavigate}
-                onOpenDonasi={() => setDonasiOpen(true)}
               />
             )}
 
@@ -829,6 +876,19 @@ export default function App() {
       </div>
 
       <DonasiModal open={donasiOpen} onClose={() => setDonasiOpen(false)} />
+      <PWAInstallModal
+        open={pwaModalOpen}
+        onClose={handleClosePwaModal}
+        isInstallable={pwa.isInstallable}
+        isInstalled={pwa.isInstalled}
+        isIOS={pwa.isIOS}
+        isSafariDesktop={pwa.isSafariDesktop}
+        isInIframe={pwa.isInIframe}
+        topLevelInstallUrl={pwa.topLevelInstallUrl}
+        onInstall={pwa.install}
+      />
+      <OfflineIndicator />
+      <WhatsAppFloatingWidget />
     </div>
   );
 }

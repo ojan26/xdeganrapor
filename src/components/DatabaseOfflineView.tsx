@@ -64,7 +64,7 @@ export function DatabaseOfflineView({
   const handleConfirmReset = async () => {
     if (confirmMode === 'sample') {
       await onResetSample();
-      setNotice({ ok: true, text: 'Database dikembalikan ke data contoh SD Nusantara.' });
+      setNotice({ ok: true, text: 'Database dikembalikan ke data contoh UPTD SDN Pasongsongan 1.' });
     } else if (confirmMode === 'empty') {
       await onClearEmpty();
       setNotice({ ok: true, text: 'Database dikosongkan dan siap diisi data sekolah baru.' });
@@ -191,7 +191,7 @@ export function DatabaseOfflineView({
               <p className="text-xs font-medium text-amber-900">
                 {confirmMode === 'empty'
                   ? 'Seluruh data kelas, siswa, dan nilai saat ini akan dihapus agar Anda dapat memulai database kosong. Lanjutkan?'
-                  : 'Data saat ini akan diganti dengan data contoh SD Negeri 01 Nusantara. Lanjutkan?'}
+                  : 'Data saat ini akan diganti dengan data contoh UPTD SDN Pasongsongan 1. Lanjutkan?'}
               </p>
               <div className="flex items-center gap-2">
                 <button

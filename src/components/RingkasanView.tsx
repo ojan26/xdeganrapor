@@ -4,17 +4,14 @@ import {
   Building2,
   CheckCircle2,
   FileText,
-  Heart,
   Info,
   Library,
   Link2,
-  Maximize2,
   Pencil,
   Printer,
   ShieldCheck,
   Users,
 } from 'lucide-react';
-import { QRIS_IMAGE_PATH, QRIS_MERCHANT_NAME, QRIS_NMID } from './DonasiModal';
 import type { ActiveTab, ERaporDatabaseSnapshot } from '../types/erapor';
 import { calculateClassProgress } from '../utils/gradeHelpers';
 
@@ -22,10 +19,9 @@ interface RingkasanViewProps {
   snapshot: ERaporDatabaseSnapshot;
   storageEngine: 'IndexedDB' | 'LocalStorage';
   onNavigate: (tab: ActiveTab, kelasId?: string) => void;
-  onOpenDonasi?: () => void;
 }
 
-export function RingkasanView({ snapshot, storageEngine, onNavigate, onOpenDonasi }: RingkasanViewProps) {
+export function RingkasanView({ snapshot, storageEngine, onNavigate }: RingkasanViewProps) {
   const { sekolah, kelas, siswa, mapel, nilai, dapodikConfig, dapodikLogs } = snapshot;
 
   const totalSiswa = siswa.length;
@@ -402,47 +398,6 @@ export function RingkasanView({ snapshot, storageEngine, onNavigate, onOpenDonas
             </table>
           </div>
         )}
-      </div>
-
-      {/* Donasi Pengembangan (QRIS) */}
-      <div className="rounded-2xl border border-blue-100 bg-gradient-to-br from-[#f8fbff] to-[#eef5ff] p-5 sm:p-6">
-        <div className="flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex items-start gap-4 min-w-0">
-            <button
-              type="button"
-              onClick={onOpenDonasi}
-              className="group relative h-28 w-24 shrink-0 overflow-hidden rounded-xl border border-slate-200 bg-white p-1 shadow-xs hover:border-[#0f4494] transition-colors"
-              title="Klik untuk memperbesar QRIS"
-            >
-              <img
-                src={QRIS_IMAGE_PATH}
-                alt={`QRIS Donasi Pengembangan ${QRIS_MERCHANT_NAME}`}
-                className="h-full w-full rounded-lg object-cover object-center"
-              />
-            </button>
-            <div className="min-w-0 space-y-1.5">
-              <span className="inline-flex items-center gap-1.5 rounded-md bg-rose-50 px-2.5 py-0.5 text-[10.5px] font-bold uppercase tracking-wider text-rose-700">
-                <Heart className="h-3 w-3 fill-rose-500 text-rose-500" />
-                Donasi Pengembangan
-              </span>
-              <h3 className="text-sm sm:text-base font-bold text-slate-900">
-                Dukung Pengembangan X-Degan Rapor
-              </h3>
-              <p className="text-xs leading-relaxed text-slate-600 max-w-xl">
-                Dukungan sukarela melalui QRIS <strong className="text-slate-800">{QRIS_MERCHANT_NAME}</strong> (<span className="font-mono">{QRIS_NMID}</span>) membantu pemeliharaan dan pengembangan fitur baru.
-              </p>
-            </div>
-          </div>
-
-          <button
-            type="button"
-            onClick={onOpenDonasi}
-            className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#0f4494] px-4 py-2.5 text-xs font-semibold text-white hover:bg-[#0b3473] transition-colors whitespace-nowrap shrink-0 self-start sm:self-center"
-          >
-            <Maximize2 className="h-3.5 w-3.5" />
-            Perbesar QRIS
-          </button>
-        </div>
       </div>
     </div>
   );
