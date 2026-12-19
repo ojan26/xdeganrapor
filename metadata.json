@@ -1,0 +1,6 @@
+{
+  "name": "e-Rapor SD Offline",
+  "description": "Aplikasi pengelolaan nilai siswa SD, cetak PDF rapor Kurikulum Merdeka, penyimpanan database offline di PC (IndexedDB), dan integrasi WebService Dapodik.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,418 @@
+import type {
+  DapodikConfig,
+  ERaporDatabaseSnapshot,
+  Kelas,
+  SekolahInfo,
+  Siswa,
+} from '../types/erapor';
+import { getFaseByTingkat } from '../utils/gradeHelpers';
+
+export interface DapodikResponse {
+  ok: boolean;
+  status: number;
+  targetUrl?: string;
+  data?: unknown;
+  error?: string;
+}
+
+export async function callDapodikWebService(
+  config: DapodikConfig,
+  endpoint: string,
+  method: 'GET' | 'POST' = 'GET',
+  payload?: unknown
+): Promise<DapodikResponse> {
+  const normalizedBase = config.baseUrl.replace(/\/+$/, '');
+  const normalizedEndpoint = endpoint.startsWith('/') ? endpoint : `/${endpoint}`;
+
+  if (config.mode === 'direct') {
+    const url = new URL(`${normalizedBase}${normalizedEndpoint}`);
+    if (!url.searchParams.has('npsn')) {
+      url.searchParams.set('npsn', config.npsn.trim());
+    }
+    try {
+      const headers: Record<string, string> = {
+        Accept: 'application/json',
+        'Content-Type': 'application/json',
+      };
+      if (config.token.trim()) {
+        headers['Authorization'] = `Bearer ${config.token.trim()}`;
+      }
+      const res = await fetch(url.toString(), {
+        method,
+        headers,
+        body: method === 'POST' && payload ? JSON.stringify(payload) : undefined,
+      });
+      const text = await res.text();
+      let data: unknown = text;
+      try {
+        data = JSON.parse(text);
+      } catch {
+        // leave as raw text
+      }
+      return {
+        ok: res.ok,
+        status: res.status,
+        targetUrl: url.toString(),
+        data,
+        error: res.ok ? undefined : `HTTP ${res.status} dari server Dapodik`,
+      };
+    } catch (err) {
+      return {
+        ok: false,
+        status: 0,
+        targetUrl: url.toString(),
+        error: `Direct Fetch diblokir browser (CORS/Mixed Content) atau Dapodik belum aktif: ${
+          err instanceof Error ? err.message : String(err)
+        }`,
+      };
+    }
+  }
+
+  try {
+    const res = await fetch('/api/dapodik/proxy', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        baseUrl: normalizedBase,
+        endpoint: normalizedEndpoint,
+        npsn: config.npsn.trim(),
+        token: config.token.trim(),
+        method,
+        payload,
+      }),
+    });
+    const result = (await res.json()) as DapodikResponse;
+    return result;
+  } catch (err) {
+    return {
+      ok: false,
+      status: 0,
+      error: `Gagal menghubungi jembatan server lokal (/api/dapodik/proxy): ${
+        err instanceof Error ? err.message : String(err)
+      }`,
+    };
+  }
+}
+
+function extractRows(data: unknown): Record<string, unknown>[] {
+  if (!data) return [];
+  if (Array.isArray(data)) {
+    return data.filter((x): x is Record<string, unknown> => typeof x === 'object' && x !== null);
+  }
+  if (typeof data === 'object') {
+    const obj = data as Record<string, unknown>;
+    if (Array.isArray(obj.rows)) {
+      return obj.rows.filter((x): x is Record<string, unknown> => typeof x === 'object' && x !== null);
+    }
+    if (Array.isArray(obj.data)) {
+      return obj.data.filter((x): x is Record<string, unknown> => typeof x === 'object' && x !== null);
+    }
+    if (obj.rows && typeof obj.rows === 'object' && !Array.isArray(obj.rows)) {
+      return [obj.rows as Record<string, unknown>];
+    }
+    if (obj.nama || obj.npsn) {
+      return [obj];
+    }
+  }
+  return [];
+}
+
+function str(val: unknown, fallback = ''): string {
+  if (val === null || val === undefined) return fallback;
+  return String(val).trim();
+}
+
+export function mapDapodikSekolahToLocal(
+  rawData: unknown,
+  current: SekolahInfo
+): SekolahInfo | null {
+  const rows = extractRows(rawData);
+  const item = rows[0];
+  if (!item) return null;
+
+  return {
+    ...current,
+    namaSekolah: str(item.nama || item.nama_sekolah, current.namaSekolah),
+    npsn: str(item.npsn, current.npsn),
+    nss: str(item.nss, current.nss),
+    alamat: str(item.alamat_jalan || item.alamat, current.alamat),
+    kelurahan: str(item.desa_kelurahan || item.kelurahan, current.kelurahan),
+    kecamatan: str(item.kecamatan, current.kecamatan),
+    kabupatenKota: str(item.kabupaten_kota || item.kabupaten, current.kabupatenKota),
+    provinsi: str(item.provinsi, current.provinsi),
+    kodePos: str(item.kode_pos, current.kodePos),
+    email: str(item.email, current.email),
+    website: str(item.website, current.website),
+    kepalaSekolah: str(item.nama_kepala_sekolah || item.kepala_sekolah, current.kepalaSekolah),
+  };
+}
+
+export function mapDapodikRombelToLocal(
+  rawData: unknown,
+  existingKelas: Kelas[]
+): { merged: Kelas[]; added: number; updated: number } {
+  const rows = extractRows(rawData);
+  const byRombelId = new Map<string, Kelas>();
+  const byName = new Map<string, Kelas>();
+
+  for (const k of existingKelas) {
+    if (k.dapodikRombelId) byRombelId.set(k.dapodikRombelId, k);
+    byName.set(k.nama.toLowerCase(), k);
+  }
+
+  let added = 0;
+  let updated = 0;
+  const result = [...existingKelas];
+
+  for (const row of rows) {
+    const rombelId = str(row.rombongan_belajar_id || row.rombel_id || row.id);
+    const nama = str(row.nama || row.nama_rombel);
+    if (!nama) continue;
+
+    const rawTingkat = Number(row.tingkat_pendidikan_id ?? row.tingkat ?? 1);
+    const tingkat = Number.isFinite(rawTingkat) && rawTingkat >= 1 && rawTingkat <= 6 ? rawTingkat : 1;
+    const waliKelas = str(row.ptk_id_str || row.wali_kelas || row.nama_wali_kelas, 'Belum Ditentukan');
+    const nipWali = str(row.nip_wali_kelas || row.nip, '');
+
+    const existing = (rombelId && byRombelId.get(rombelId)) || byName.get(nama.toLowerCase());
+    if (existing) {
+      const idx = result.findIndex((k) => k.id === existing.id);
+      if (idx !== -1) {
+        result[idx] = {
+          ...existing,
+          nama,
+          tingkat,
+          fase: getFaseByTingkat(tingkat),
+          waliKelas: waliKelas || existing.waliKelas,
+          nipWaliKelas: nipWali || existing.nipWaliKelas,
+          dapodikRombelId: rombelId || existing.dapodikRombelId,
+        };
+        updated++;
+      }
+    } else {
+      const newKelas: Kelas = {
+        id: `kls-dap-${rombelId || Date.now() + '-' + added}`,
+        nama,
+        tingkat,
+        fase: getFaseByTingkat(tingkat),
+        waliKelas,
+        nipWaliKelas: nipWali,
+        dapodikRombelId: rombelId || undefined,
+      };
+      result.push(newKelas);
+      byName.set(nama.toLowerCase(), newKelas);
+      if (rombelId) byRombelId.set(rombelId, newKelas);
+      added++;
+    }
+  }
+
+  return { merged: result, added, updated };
+}
+
+export function mapDapodikPesertaDidikToLocal(
+  rawData: unknown,
+  existingSiswa: Siswa[],
+  kelasList: Kelas[]
+): { merged: Siswa[]; added: number; updated: number } {
+  const rows = extractRows(rawData);
+  const byNisn = new Map<string, Siswa>();
+  const byPdId = new Map<string, Siswa>();
+
+  for (const s of existingSiswa) {
+    if (s.nisn) byNisn.set(s.nisn, s);
+    if (s.dapodikPesertaDidikId) byPdId.set(s.dapodikPesertaDidikId, s);
+  }
+
+  const defaultKelasId = kelasList[0]?.id ?? '';
+  let added = 0;
+  let updated = 0;
+  const result = [...existingSiswa];
+
+  for (const row of rows) {
+    const nama = str(row.nama || row.nama_peserta_didik);
+    if (!nama) continue;
+
+    const pdId = str(row.peserta_didik_id || row.registrasi_id);
+    const nisn = str(row.nisn);
+    const nis = str(row.nipd || row.nis);
+    const jkRaw = str(row.jenis_kelamin, 'L').toUpperCase();
+    const jenisKelamin: 'L' | 'P' = jkRaw.startsWith('P') ? 'P' : 'L';
+    const rombelId = str(row.rombongan_belajar_id);
+    const rombelName = str(row.nama_rombel || row.rombongan_belajar_id_str || row.kelas);
+
+    const matchedKelas =
+      kelasList.find((k) => k.dapodikRombelId && k.dapodikRombelId === rombelId) ||
+      kelasList.find((k) => k.nama.toLowerCase() === rombelName.toLowerCase());
+
+    const kelasId = matchedKelas?.id ?? defaultKelasId;
+    const existing = (pdId && byPdId.get(pdId)) || (nisn && byNisn.get(nisn));
+
+    if (existing) {
+      const idx = result.findIndex((s) => s.id === existing.id);
+      if (idx !== -1) {
+        result[idx] = {
+          ...existing,
+          nama,
+          nis: nis || existing.nis,
+          nisn: nisn || existing.nisn,
+          jenisKelamin,
+          tempatLahir: str(row.tempat_lahir, existing.tempatLahir),
+          tanggalLahir: str(row.tanggal_lahir, existing.tanggalLahir),
+          agama: str(row.agama_id_str || row.agama, existing.agama),
+          alamat: str(row.alamat_jalan || row.alamat, existing.alamat),
+          namaAyah: str(row.nama_ayah, existing.namaAyah),
+          namaIbu: str(row.nama_ibu, existing.namaIbu),
+          kelasId: matchedKelas ? matchedKelas.id : existing.kelasId,
+          dapodikPesertaDidikId: pdId || existing.dapodikPesertaDidikId,
+        };
+        updated++;
+      }
+    } else {
+      const newSiswa: Siswa = {
+        id: `sis-dap-${Date.now()}-${added}-${Math.random().toString(36).slice(2, 6)}`,
+        kelasId,
+        nis: nis || '-',
+        nisn: nisn || '-',
+        nama,
+        jenisKelamin,
+        tempatLahir: str(row.tempat_lahir, '-'),
+        tanggalLahir: str(row.tanggal_lahir, '2016-01-01'),
+        agama: str(row.agama_id_str || row.agama, 'Islam'),
+        alamat: str(row.alamat_jalan || row.alamat, '-'),
+        namaAyah: str(row.nama_ayah, '-'),
+        namaIbu: str(row.nama_ibu, '-'),
+        dapodikPesertaDidikId: pdId || undefined,
+      };
+      result.push(newSiswa);
+      if (nisn) byNisn.set(nisn, newSiswa);
+      if (pdId) byPdId.set(pdId, newSiswa);
+      added++;
+    }
+  }
+
+  return { merged: result, added, updated };
+}
+
+export function buildDapodikNilaiPayload(snapshot: ERaporDatabaseSnapshot) {
+  const { sekolah, kelas, siswa, mapel, nilai } = snapshot;
+  const activeNilai = nilai.filter(
+    (n) => n.tahunAjaran === sekolah.tahunAjaran && n.semester === sekolah.semester
+  );
+
+  const records = activeNilai
+    .map((n) => {
+      const s = siswa.find((item) => item.id === n.siswaId);
+      const m = mapel.find((item) => item.id === n.mapelId);
+      const k = kelas.find((item) => item.id === s?.kelasId);
+      if (!s || !m) return null;
+      return {
+        npsn: sekolah.npsn,
+        tahun_ajaran: sekolah.tahunAjaran,
+        semester: sekolah.semester === 'Ganjil' ? 1 : 2,
+        rombongan_belajar_id: k?.dapodikRombelId || k?.id || '',
+        nama_rombel: k?.nama || '',
+        peserta_didik_id: s.dapodikPesertaDidikId || '',
+        nisn: s.nisn,
+        nis: s.nis,
+        nama_siswa: s.nama,
+        kode_mapel: m.kode,
+        nama_mapel: m.nama,
+        nilai_akhir: n.nilaiAkhir,
+        deskripsi_tercapai: n.deskripsiTercapai,
+        deskripsi_perlu_bimbingan: n.deskripsiPerluBimbingan,
+      };
+    })
+    .filter((r): r is NonNullable<typeof r> => r !== null);
+
+  return {
+    meta: {
+      aplikasi: 'X-Degan Rapor',
+      npsn: sekolah.npsn,
+      nama_sekolah: sekolah.namaSekolah,
+      tahun_ajaran: sekolah.tahunAjaran,
+      semester: sekolah.semester,
+      generated_at: new Date().toISOString(),
+      total_records: records.length,
+    },
+    nilai: records,
+  };
+}
+
+export function downloadDapodikJsonPackage(snapshot: ERaporDatabaseSnapshot): number {
+  const payload = buildDapodikNilaiPayload(snapshot);
+  const blob = new Blob([JSON.stringify(payload, null, 2)], {
+    type: 'application/json;charset=utf-8',
+  });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `paket_nilai_dapodik_${snapshot.sekolah.npsn || 'sd'}_${snapshot.sekolah.semester.toLowerCase()}.json`;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+  return payload.nilai.length;
+}
+
+export function downloadDapodikCsvPackage(snapshot: ERaporDatabaseSnapshot): number {
+  const payload = buildDapodikNilaiPayload(snapshot);
+  const headers = [
+    'NPSN',
+    'Tahun Ajaran',
+    'Semester',
+    'Rombongan Belajar ID',
+    'Nama Rombel',
+    'Peserta Didik ID',
+    'NISN',
+    'NIS',
+    'Nama Siswa',
+    'Kode Mapel',
+    'Nama Mapel',
+    'Nilai Akhir',
+    'Deskripsi Tercapai',
+    'Deskripsi Perlu Bimbingan',
+  ];
+
+  const escapeCsv = (v: string | number) => {
+    const s = String(v ?? '');
+    if (s.includes(',') || s.includes('"') || s.includes('\n')) {
+      return `"${s.replace(/"/g, '""')}"`;
+    }
+    return s;
+  };
+
+  const lines = [
+    headers.join(','),
+    ...payload.nilai.map((r) =>
+      [
+        r.npsn,
+        r.tahun_ajaran,
+        r.semester,
+        r.rombongan_belajar_id,
+        r.nama_rombel,
+        r.peserta_didik_id,
+        r.nisn,
+        r.nis,
+        r.nama_siswa,
+        r.kode_mapel,
+        r.nama_mapel,
+        r.nilai_akhir,
+        r.deskripsi_tercapai,
+        r.deskripsi_perlu_bimbingan,
+      ]
+        .map(escapeCsv)
+        .join(',')
+    ),
+  ];
+
+  const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `nilai_dapodik_${snapshot.sekolah.npsn || 'sd'}_${snapshot.sekolah.semester.toLowerCase()}.csv`;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+  return payload.nilai.length;
+}

@@ -1,0 +1,834 @@
+/**
+ * @license
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+import { useEffect, useState } from 'react';
+import {
+  ArrowRight,
+  BookMarked,
+  BookOpen,
+  BookText,
+  ChevronDown,
+  ChevronLeft,
+  ClipboardCheck,
+  Contact,
+  Database,
+  Download,
+  FilePlus2,
+  FileText,
+  GraduationCap,
+  Heart,
+  LayoutDashboard,
+  Library,
+  Link2,
+  Menu,
+  Settings,
+  Users,
+  WifiOff,
+  X,
+} from 'lucide-react';
+import { DonasiModal } from './components/DonasiModal';
+import { AbsensiEkskulView } from './components/AbsensiEkskulView';
+import { CetakCoverView } from './components/CetakCoverView';
+import { CetakRaporView } from './components/CetakRaporView';
+import { DapodikView } from './components/DapodikView';
+import { DatabaseOfflineView } from './components/DatabaseOfflineView';
+import { ImportNilaiView } from './components/ImportNilaiView';
+import { MataPelajaranView } from './components/MataPelajaranView';
+import {
+  CekPenilaianView,
+  NilaiTersimpanView,
+  PerkembanganNilaiView,
+} from './components/NilaiRekapViews';
+import { NilaiView } from './components/NilaiView';
+import { RingkasanView } from './components/RingkasanView';
+import { SekolahKelasView } from './components/SekolahKelasView';
+import { SiswaView } from './components/SiswaView';
+import { TujuanPembelajaranView } from './components/TujuanPembelajaranView';
+import { TutWuriLogo } from './components/TutWuriLogo';
+import {
+  clearToEmptyDatabase,
+  downloadDatabaseBackupFile,
+  loadOfflineDatabase,
+  resetToSampleDatabase,
+  saveOfflineDatabase,
+} from './db/localDb';
+import type {
+  ActiveTab,
+  CatatanSiswa,
+  DapodikConfig,
+  DapodikSyncLog,
+  ERaporDatabaseSnapshot,
+  Kelas,
+  MataPelajaran,
+  NilaiRapor,
+  SekolahInfo,
+  Siswa,
+} from './types/erapor';
+
+const TAB_LABELS: Record<ActiveTab, string> = {
+  ringkasan: 'Ringkasan',
+  sekolah: 'Profile',
+  mapel: 'Data Mata Pelajaran',
+  tp: 'Tujuan Pembelajaran',
+  siswa: 'Data Siswa',
+  nilai: 'Input Nilai Rapor',
+  import_nilai: 'Import Nilai Rapor',
+  nilai_tersimpan: 'Nilai Tersimpan',
+  ekskul: 'Input Nilai Ekskul',
+  cek_penilaian: 'Cek Penilaian',
+  absensi: 'Kokurikuler & Absensi',
+  cek_penilaian_kelas: 'Cek Penilaian Kelas',
+  perkembangan_nilai: 'Perkembangan Nilai',
+  cetak_cover: 'Cover & Pelengkap',
+  cetak: 'Cetak Rapor PDF',
+  dapodik: 'Koneksi Dapodik',
+  database: 'Database Offline',
+};
+
+export default function App() {
+  const [snapshot, setSnapshot] = useState<ERaporDatabaseSnapshot | null>(null);
+  const [storageEngine, setStorageEngine] = useState<'IndexedDB' | 'LocalStorage'>('IndexedDB');
+  const [lastSavedAt, setLastSavedAt] = useState<string | null>(null);
+  const [activeTab, setActiveTab] = useState<ActiveTab>('ringkasan');
+  const [selectedKelasId, setSelectedKelasId] = useState<string>('all');
+  const [tpInitialMapelId, setTpInitialMapelId] = useState<string>('');
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [donasiOpen, setDonasiOpen] = useState(false);
+
+  const [openInputGroup, setOpenInputGroup] = useState(true);
+
+  useEffect(() => {
+    let mounted = true;
+    loadOfflineDatabase().then(({ snapshot: loaded, storageEngine: engine }) => {
+      if (!mounted) return;
+      setSnapshot(loaded);
+      setStorageEngine(engine);
+      if (loaded.kelas.length > 0) {
+        setSelectedKelasId(loaded.kelas[0].id);
+      }
+    });
+    return () => {
+      mounted = false;
+    };
+  }, []);
+
+  const persistSnapshot = (next: ERaporDatabaseSnapshot) => {
+    setSnapshot(next);
+    saveOfflineDatabase(next).then((engine) => {
+      setStorageEngine(engine);
+      setLastSavedAt(new Date().toISOString());
+    });
+  };
+
+  const handleNavigate = (tab: ActiveTab, kelasId?: string) => {
+    if (kelasId) {
+      setSelectedKelasId(kelasId);
+    } else if (
+      tab !== 'siswa' &&
+      snapshot &&
+      snapshot.kelas.length > 0 &&
+      selectedKelasId === 'all'
+    ) {
+      setSelectedKelasId(snapshot.kelas[0].id);
+    }
+    if (tab === 'nilai' || tab === 'import_nilai') setOpenInputGroup(true);
+    setActiveTab(tab);
+    setMobileMenuOpen(false);
+  };
+
+  if (!snapshot) {
+    return (
+      <div className="portal-dot-bg flex min-h-screen items-center justify-center text-slate-600">
+        <div className="rounded-2xl border border-slate-200 bg-white px-8 py-6 text-center shadow-sm space-y-1.5">
+          <p className="text-sm font-semibold text-[#0f4494]">Memuat X-Degan Rapor...</p>
+          <p className="text-xs text-slate-500">Membuka penyimpanan lokal IndexedDB</p>
+        </div>
+      </div>
+    );
+  }
+
+  const isInputGroupActive = activeTab === 'nilai' || activeTab === 'import_nilai';
+
+  const simpleItemClass = (active: boolean) =>
+    `flex w-full items-center justify-between rounded-xl px-3.5 py-2.5 text-left text-[13.5px] transition-all whitespace-nowrap ${
+      active
+        ? 'bg-white font-semibold text-[#0f4494] shadow-sm'
+        : 'text-white/80 hover:bg-white/10 hover:text-white'
+    }`;
+
+  const groupParentClass = (active: boolean, expanded: boolean) =>
+    `flex w-full items-center justify-between rounded-xl px-3.5 py-2.5 text-left text-[13.5px] transition-all whitespace-nowrap ${
+      active
+        ? 'bg-white font-semibold text-[#0f4494] shadow-sm'
+        : expanded
+        ? 'bg-white/12 font-semibold text-white'
+        : 'text-white/80 hover:bg-white/10 hover:text-white'
+    }`;
+
+  const subItemClass = (active: boolean) =>
+    `flex w-full items-center gap-2.5 rounded-lg px-3.5 py-2 text-left text-[13px] transition-colors whitespace-nowrap ${
+      active
+        ? 'bg-white/20 font-semibold text-white'
+        : 'text-white/75 hover:bg-white/10 hover:text-white'
+    }`;
+
+  const effectiveKelasId =
+    selectedKelasId !== 'all' && snapshot.kelas.some((k) => k.id === selectedKelasId)
+      ? selectedKelasId
+      : snapshot.kelas[0]?.id ?? '';
+
+  const activeKelas = snapshot.kelas.find((k) => k.id === effectiveKelasId);
+
+  const schoolLocation = [snapshot.sekolah.kecamatan, snapshot.sekolah.kabupatenKota]
+    .filter(Boolean)
+    .join(', ');
+
+  const userDisplayName =
+    snapshot.sekolah.waliKelasUtama ||
+    snapshot.sekolah.kepalaSekolah ||
+    'Admin Sekolah';
+  const userInitial = userDisplayName.trim().charAt(0).toUpperCase() || 'A';
+  const userRoleLabel = activeKelas
+    ? `${activeKelas.nama} · ${snapshot.kelas.length > 1 ? `${snapshot.kelas.length} Kelas` : snapshot.sekolah.tahunAjaran}`
+    : `ADMIN · ${snapshot.sekolah.semester} ${snapshot.sekolah.tahunAjaran}`;
+
+  return (
+    <div className="portal-dot-bg min-h-screen text-slate-900 flex flex-col lg:flex-row">
+      {/* Mobile Overlay */}
+      {mobileMenuOpen && (
+        <div
+          className="no-print fixed inset-0 z-30 bg-slate-950/50 backdrop-blur-[1px] lg:hidden"
+          onClick={() => setMobileMenuOpen(false)}
+        />
+      )}
+
+      {/* Deep Royal Blue Sidebar */}
+      <aside
+        className={`no-print fixed inset-y-0 left-0 z-40 w-[256px] shrink-0 bg-gradient-to-b from-[#13479a] via-[#0d3b83] to-[#08285c] text-white flex flex-col shadow-lg transition-transform duration-150 lg:static lg:translate-x-0 ${
+          mobileMenuOpen ? 'translate-x-0' : '-translate-x-full'
+        }`}
+      >
+        {/* Top White School Card & Brand */}
+        <div className="px-3.5 pt-4 pb-3 border-b border-white/10 space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex flex-1 items-center gap-2.5 rounded-xl bg-white px-3 py-2.5 text-slate-900 shadow-sm min-w-0">
+              <TutWuriLogo src={snapshot.sekolah.logoDataUrl} className="h-9 w-9 shrink-0" />
+              <div className="min-w-0 leading-tight">
+                <p className="truncate text-[11.5px] font-bold uppercase tracking-tight text-[#0f4494]">
+                  {snapshot.sekolah.namaSekolah}
+                </p>
+                <p className="truncate text-[10px] text-slate-500">
+                  {schoolLocation || `NPSN ${snapshot.sekolah.npsn || '-'}`}
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen(false)}
+              className="rounded-lg p-1.5 text-white/75 hover:bg-white/10 lg:hidden shrink-0"
+              aria-label="Tutup menu"
+            >
+              <X className="h-5 w-5" />
+            </button>
+          </div>
+
+          <div className="text-center leading-tight">
+            <p className="font-display text-[14.5px] font-bold tracking-wide text-white">
+              X-Degan Rapor
+            </p>
+            <p className="mt-0.5 text-[10px] font-semibold uppercase tracking-widest text-blue-200/80">
+              TA {snapshot.sekolah.tahunAjaran} · Semester {snapshot.sekolah.semester}
+            </p>
+          </div>
+        </div>
+
+        {/* Navigation */}
+        <nav className="flex-1 overflow-y-auto px-3 py-3 space-y-1">
+          <button
+            type="button"
+            onClick={() => handleNavigate('ringkasan')}
+            className={simpleItemClass(activeTab === 'ringkasan')}
+          >
+            <span className="flex items-center gap-3 min-w-0">
+              <LayoutDashboard className="h-4 w-4 shrink-0" />
+              <span className="truncate">Ringkasan</span>
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => handleNavigate('sekolah')}
+            className={simpleItemClass(activeTab === 'sekolah')}
+          >
+            <span className="flex items-center gap-3 min-w-0">
+              <Contact className="h-4 w-4 shrink-0" />
+              <span className="truncate">Profile</span>
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => handleNavigate('siswa')}
+            className={simpleItemClass(activeTab === 'siswa')}
+          >
+            <span className="flex items-center gap-3 min-w-0">
+              <Users className="h-4 w-4 shrink-0" />
+              <span className="truncate">Data Siswa</span>
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => handleNavigate('absensi')}
+            className={simpleItemClass(activeTab === 'absensi')}
+          >
+            <span className="flex items-center gap-3 min-w-0">
+              <ClipboardCheck className="h-4 w-4 shrink-0" />
+              <span className="truncate">Kokurikuler &amp; Absensi</span>
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => handleNavigate('mapel')}
+            className={simpleItemClass(activeTab === 'mapel')}
+          >
+            <span className="flex items-center gap-3 min-w-0">
+              <Library className="h-4 w-4 shrink-0" />
+              <span className="truncate">Data Mata Pelajaran</span>
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => handleNavigate('tp')}
+            className={simpleItemClass(activeTab === 'tp')}
+          >
+            <span className="flex items-center gap-3 min-w-0">
+              <FilePlus2 className="h-4 w-4 shrink-0" />
+              <span className="truncate">Tujuan Pembelajaran</span>
+            </span>
+          </button>
+
+          {/* Expandable Input Nilai Rapor */}
+          <div className="pt-0.5">
+            <button
+              type="button"
+              onClick={() => setOpenInputGroup((v) => !v)}
+              className={groupParentClass(isInputGroupActive, openInputGroup)}
+            >
+              <span className="flex items-center gap-3 min-w-0">
+                <BookText className="h-4 w-4 shrink-0" />
+                <span className="truncate">Input Nilai Rapor</span>
+              </span>
+              {openInputGroup ? (
+                <ChevronDown className="h-3.5 w-3.5 shrink-0 opacity-80" />
+              ) : (
+                <ChevronLeft className="h-3.5 w-3.5 shrink-0 opacity-70" />
+              )}
+            </button>
+
+            {openInputGroup && (
+              <div className="mt-1 space-y-0.5 rounded-xl bg-black/15 p-1">
+                <button
+                  type="button"
+                  onClick={() => handleNavigate('nilai')}
+                  className={subItemClass(activeTab === 'nilai')}
+                >
+                  <ArrowRight className="h-3.5 w-3.5 shrink-0 opacity-80" />
+                  <span className="truncate">Input Nilai Rapor</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleNavigate('import_nilai')}
+                  className={subItemClass(activeTab === 'import_nilai')}
+                >
+                  <ArrowRight className="h-3.5 w-3.5 shrink-0 opacity-80" />
+                  <span className="truncate">Import Nilai Rapor</span>
+                </button>
+              </div>
+            )}
+          </div>
+
+          <button
+            type="button"
+            onClick={() => handleNavigate('nilai_tersimpan')}
+            className={simpleItemClass(activeTab === 'nilai_tersimpan')}
+          >
+            <span className="flex items-center gap-3 min-w-0">
+              <BookMarked className="h-4 w-4 shrink-0" />
+              <span className="truncate">Nilai Tersimpan</span>
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => handleNavigate('ekskul')}
+            className={simpleItemClass(activeTab === 'ekskul')}
+          >
+            <span className="flex items-center gap-3 min-w-0">
+              <FilePlus2 className="h-4 w-4 shrink-0" />
+              <span className="truncate">Input Nilai Ekskul</span>
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => handleNavigate('cek_penilaian')}
+            className={simpleItemClass(activeTab === 'cek_penilaian')}
+          >
+            <span className="flex items-center gap-3 min-w-0">
+              <GraduationCap className="h-4 w-4 shrink-0" />
+              <span className="truncate">Cek Penilaian</span>
+            </span>
+          </button>
+
+          {/* Section: Menu Wali Kelas */}
+          <div className="px-3 pt-4 pb-1 text-[10.5px] font-semibold uppercase tracking-widest text-blue-200/50">
+            Menu Wali Kelas
+          </div>
+
+          <button
+            type="button"
+            onClick={() => handleNavigate('cek_penilaian_kelas')}
+            className={simpleItemClass(activeTab === 'cek_penilaian_kelas')}
+          >
+            <span className="flex items-center gap-3 min-w-0">
+              <GraduationCap className="h-4 w-4 shrink-0" />
+              <span className="truncate">Cek Penilaian Kelas</span>
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => handleNavigate('perkembangan_nilai')}
+            className={simpleItemClass(activeTab === 'perkembangan_nilai')}
+          >
+            <span className="flex items-center gap-3 min-w-0">
+              <GraduationCap className="h-4 w-4 shrink-0" />
+              <span className="truncate">Perkembangan Nilai</span>
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => handleNavigate('cetak_cover')}
+            className={simpleItemClass(activeTab === 'cetak_cover')}
+          >
+            <span className="flex items-center gap-3 min-w-0">
+              <BookOpen className="h-4 w-4 shrink-0" />
+              <span className="truncate">Cover &amp; Pelengkap</span>
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => handleNavigate('cetak')}
+            className={simpleItemClass(activeTab === 'cetak')}
+          >
+            <span className="flex items-center gap-3 min-w-0">
+              <FileText className="h-4 w-4 shrink-0" />
+              <span className="truncate">Cetak Rapor PDF</span>
+            </span>
+          </button>
+
+          {/* Section: Sistem & Dapodik */}
+          <div className="px-3 pt-4 pb-1 text-[10.5px] font-semibold uppercase tracking-widest text-blue-200/50">
+            Sistem &amp; Dapodik
+          </div>
+
+          <button
+            type="button"
+            onClick={() => handleNavigate('dapodik')}
+            className={simpleItemClass(activeTab === 'dapodik')}
+          >
+            <span className="flex items-center gap-3 min-w-0">
+              <Link2 className="h-4 w-4 shrink-0" />
+              <span className="truncate">Koneksi Dapodik</span>
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => handleNavigate('database')}
+            className={simpleItemClass(activeTab === 'database')}
+          >
+            <span className="flex items-center gap-3 min-w-0">
+              <Database className="h-4 w-4 shrink-0" />
+              <span className="truncate">Database Offline</span>
+            </span>
+          </button>
+        </nav>
+
+        {/* Bottom Profile & Quick Actions */}
+        <div className="border-t border-white/10 bg-black/15 p-3.5 space-y-2.5">
+          <div className="min-w-0 leading-snug">
+            <p className="truncate text-[12px] font-semibold text-white">{userDisplayName}</p>
+            <p className="truncate text-[10.5px] text-blue-200/75">
+              {snapshot.sekolah.namaSekolah} · {storageEngine}
+            </p>
+          </div>
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={() => handleNavigate('sekolah')}
+              className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-white/10 px-2.5 py-2 text-[11.5px] font-medium text-white hover:bg-white/20 transition-colors"
+            >
+              <Settings className="h-3.5 w-3.5" />
+              Profil
+            </button>
+            <button
+              type="button"
+              onClick={() => handleNavigate('database')}
+              className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-white/10 px-2.5 py-2 text-[11.5px] font-medium text-white hover:bg-white/20 transition-colors"
+            >
+              <Database className="h-3.5 w-3.5" />
+              Database
+            </button>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              setDonasiOpen(true);
+              setMobileMenuOpen(false);
+            }}
+            className="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-amber-300/40 bg-amber-400/15 px-3 py-2 text-[11.5px] font-semibold text-amber-100 hover:bg-amber-400/25 transition-colors"
+          >
+            <Heart className="h-3.5 w-3.5 text-rose-300 fill-rose-300 shrink-0" />
+            Donasi Pengembangan
+          </button>
+        </div>
+      </aside>
+
+      {/* Main Content Area */}
+      <div className="flex flex-1 flex-col min-w-0">
+        {/* Crisp White Top Bar */}
+        <header className="no-print sticky top-0 z-20 flex h-16 items-center justify-between gap-4 border-b border-slate-200/80 bg-white/95 px-4 backdrop-blur sm:px-6">
+          <div className="flex items-center gap-3 min-w-0">
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen(true)}
+              className="rounded-xl p-2 text-slate-600 hover:bg-slate-100 lg:hidden"
+              aria-label="Buka menu"
+            >
+              <Menu className="h-5 w-5" />
+            </button>
+            <div className="flex items-center gap-2.5 min-w-0">
+              <span className="font-display text-[15px] font-bold text-slate-900 truncate">
+                {TAB_LABELS[activeTab] ?? 'Ringkasan'}
+              </span>
+              <span className="hidden xl:inline-flex items-center rounded-full bg-[#0f4494] px-3 py-1 text-[10.5px] font-bold uppercase tracking-wide text-white whitespace-nowrap">
+                {snapshot.sekolah.namaSekolah}
+              </span>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+            {snapshot.kelas.length > 0 && (
+              <label
+                className="flex items-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50/90 px-2.5 py-1.5 text-xs text-[#0f4494] shrink-0"
+                title="Ganti kelas aktif (Multi-Kelas)"
+              >
+                <GraduationCap className="h-3.5 w-3.5 shrink-0" />
+                <span className="sr-only">Pilih kelas aktif</span>
+                <select
+                  value={activeTab === 'siswa' ? selectedKelasId : effectiveKelasId}
+                  onChange={(e) => setSelectedKelasId(e.target.value)}
+                  className="bg-transparent font-semibold text-[#0f4494] focus:outline-none cursor-pointer max-w-[115px] sm:max-w-[165px] truncate"
+                >
+                  {activeTab === 'siswa' && <option value="all">Semua Kelas</option>}
+                  {snapshot.kelas.map((k) => {
+                    const count = snapshot.siswa.filter((s) => s.kelasId === k.id).length;
+                    return (
+                      <option key={k.id} value={k.id}>
+                        {k.nama} ({count})
+                      </option>
+                    );
+                  })}
+                </select>
+              </label>
+            )}
+
+            <button
+              type="button"
+              onClick={() => downloadDatabaseBackupFile(snapshot)}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50 px-2.5 sm:px-3 py-1.5 text-xs font-semibold text-[#0f4494] hover:bg-blue-100 transition-colors whitespace-nowrap shrink-0"
+            >
+              <Download className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">Backup PC (.json)</span>
+              <span className="sr-only sm:hidden">Backup</span>
+            </button>
+
+            <div className="hidden md:flex items-center gap-1.5 text-xs font-semibold text-emerald-700 whitespace-nowrap">
+              <WifiOff className="h-3.5 w-3.5" />
+              <span>Tersimpan Lokal</span>
+            </div>
+
+            <div className="hidden lg:flex items-center gap-2.5 border-l border-slate-200 pl-3">
+              <div className="text-right leading-tight">
+                <p className="text-[12px] font-semibold text-slate-900 max-w-[170px] truncate">
+                  {userDisplayName}
+                </p>
+                <p className="text-[10px] font-bold uppercase tracking-wide text-amber-600">
+                  {userRoleLabel}
+                </p>
+              </div>
+              <div className="flex h-9 w-9 items-center justify-center rounded-full bg-[#e8f0fe] text-xs font-bold text-[#0f4494]">
+                {userInitial}
+              </div>
+            </div>
+          </div>
+        </header>
+
+        {/* Main Viewport */}
+        <main className="flex-1 px-4 py-5 sm:px-6 sm:py-6">
+          <div className="mx-auto max-w-6xl">
+            {activeTab === 'ringkasan' && (
+              <RingkasanView
+                snapshot={snapshot}
+                storageEngine={storageEngine}
+                onNavigate={handleNavigate}
+                onOpenDonasi={() => setDonasiOpen(true)}
+              />
+            )}
+
+            {activeTab === 'sekolah' && (
+              <SekolahKelasView
+                sekolah={snapshot.sekolah}
+                kelasList={snapshot.kelas}
+                mapelList={snapshot.mapel}
+                selectedKelasId={effectiveKelasId}
+                onSelectKelas={setSelectedKelasId}
+                onSaveSekolah={(sekolah: SekolahInfo) =>
+                  persistSnapshot({
+                    ...snapshot,
+                    sekolah,
+                    dapodikConfig: {
+                      ...snapshot.dapodikConfig,
+                      npsn: sekolah.npsn || snapshot.dapodikConfig.npsn,
+                    },
+                  })
+                }
+                onSaveKelasList={(kelas: Kelas[]) => persistSnapshot({ ...snapshot, kelas })}
+                onSaveMapelList={(mapel: MataPelajaran[]) => persistSnapshot({ ...snapshot, mapel })}
+              />
+            )}
+
+            {activeTab === 'mapel' && (
+              <MataPelajaranView
+                mapelList={snapshot.mapel}
+                onSaveMapelList={(mapel: MataPelajaran[]) => persistSnapshot({ ...snapshot, mapel })}
+                onOpenTp={(mapelId: string) => {
+                  setTpInitialMapelId(mapelId);
+                  handleNavigate('tp');
+                }}
+              />
+            )}
+
+            {activeTab === 'tp' && (
+              <TujuanPembelajaranView
+                kelasList={snapshot.kelas}
+                mapelList={snapshot.mapel}
+                initialMapelId={tpInitialMapelId}
+                onSaveMapelList={(mapel: MataPelajaran[]) => persistSnapshot({ ...snapshot, mapel })}
+              />
+            )}
+
+            {activeTab === 'siswa' && (
+              <SiswaView
+                kelasList={snapshot.kelas}
+                siswaList={snapshot.siswa}
+                selectedKelasId={selectedKelasId}
+                onSelectKelas={setSelectedKelasId}
+                onSaveSiswaList={(siswa: Siswa[]) => persistSnapshot({ ...snapshot, siswa })}
+              />
+            )}
+
+            {activeTab === 'nilai' && (
+              <NilaiView
+                sekolah={snapshot.sekolah}
+                kelasList={snapshot.kelas}
+                siswaList={snapshot.siswa}
+                mapelList={snapshot.mapel}
+                nilaiList={snapshot.nilai}
+                selectedKelasId={effectiveKelasId}
+                onSelectKelas={setSelectedKelasId}
+                onSaveNilaiList={(nilai: NilaiRapor[]) => persistSnapshot({ ...snapshot, nilai })}
+                onSaveMapelList={(mapel: MataPelajaran[]) => persistSnapshot({ ...snapshot, mapel })}
+              />
+            )}
+
+            {activeTab === 'import_nilai' && (
+              <ImportNilaiView
+                sekolah={snapshot.sekolah}
+                kelasList={snapshot.kelas}
+                siswaList={snapshot.siswa}
+                mapelList={snapshot.mapel}
+                nilaiList={snapshot.nilai}
+                selectedKelasId={effectiveKelasId}
+                onSelectKelas={setSelectedKelasId}
+                onSaveNilaiList={(nilai: NilaiRapor[]) => persistSnapshot({ ...snapshot, nilai })}
+              />
+            )}
+
+            {activeTab === 'nilai_tersimpan' && (
+              <NilaiTersimpanView
+                sekolah={snapshot.sekolah}
+                kelasList={snapshot.kelas}
+                siswaList={snapshot.siswa}
+                mapelList={snapshot.mapel}
+                nilaiList={snapshot.nilai}
+                selectedKelasId={effectiveKelasId}
+                onSelectKelas={setSelectedKelasId}
+              />
+            )}
+
+            {(activeTab === 'absensi' || activeTab === 'ekskul') && (
+              <AbsensiEkskulView
+                sekolah={snapshot.sekolah}
+                kelasList={snapshot.kelas}
+                siswaList={snapshot.siswa}
+                catatanList={snapshot.catatan}
+                selectedKelasId={effectiveKelasId}
+                onSelectKelas={setSelectedKelasId}
+                onSaveCatatanList={(catatan: CatatanSiswa[]) =>
+                  persistSnapshot({ ...snapshot, catatan })
+                }
+              />
+            )}
+
+            {activeTab === 'cek_penilaian' && (
+              <CekPenilaianView
+                mode="sekolah"
+                sekolah={snapshot.sekolah}
+                kelasList={snapshot.kelas}
+                siswaList={snapshot.siswa}
+                mapelList={snapshot.mapel}
+                nilaiList={snapshot.nilai}
+                selectedKelasId={effectiveKelasId}
+                onSelectKelas={setSelectedKelasId}
+              />
+            )}
+
+            {activeTab === 'cek_penilaian_kelas' && (
+              <CekPenilaianView
+                mode="kelas"
+                sekolah={snapshot.sekolah}
+                kelasList={snapshot.kelas}
+                siswaList={snapshot.siswa}
+                mapelList={snapshot.mapel}
+                nilaiList={snapshot.nilai}
+                selectedKelasId={effectiveKelasId}
+                onSelectKelas={setSelectedKelasId}
+              />
+            )}
+
+            {activeTab === 'perkembangan_nilai' && (
+              <PerkembanganNilaiView
+                sekolah={snapshot.sekolah}
+                kelasList={snapshot.kelas}
+                siswaList={snapshot.siswa}
+                mapelList={snapshot.mapel}
+                nilaiList={snapshot.nilai}
+                selectedKelasId={effectiveKelasId}
+                onSelectKelas={setSelectedKelasId}
+              />
+            )}
+
+            {activeTab === 'cetak_cover' && (
+              <CetakCoverView
+                sekolah={snapshot.sekolah}
+                kelasList={snapshot.kelas}
+                siswaList={snapshot.siswa}
+                selectedKelasId={effectiveKelasId}
+                onSelectKelas={setSelectedKelasId}
+                onSaveSekolah={(sekolah: SekolahInfo) =>
+                  persistSnapshot({
+                    ...snapshot,
+                    sekolah,
+                  })
+                }
+              />
+            )}
+
+            {activeTab === 'cetak' && (
+              <CetakRaporView
+                sekolah={snapshot.sekolah}
+                kelasList={snapshot.kelas}
+                siswaList={snapshot.siswa}
+                mapelList={snapshot.mapel}
+                nilaiList={snapshot.nilai}
+                catatanList={snapshot.catatan}
+                selectedKelasId={effectiveKelasId}
+                onSelectKelas={setSelectedKelasId}
+              />
+            )}
+
+            {activeTab === 'dapodik' && (
+              <DapodikView
+                snapshot={snapshot}
+                onSaveConfig={(dapodikConfig: DapodikConfig) =>
+                  persistSnapshot({ ...snapshot, dapodikConfig })
+                }
+                onApplyDapodikSync={(patch: {
+                  sekolah?: SekolahInfo;
+                  kelas?: Kelas[];
+                  siswa?: Siswa[];
+                  log: DapodikSyncLog;
+                  lastSyncAt?: string;
+                }) => {
+                  const nextKelas = patch.kelas ?? snapshot.kelas;
+                  persistSnapshot({
+                    ...snapshot,
+                    sekolah: patch.sekolah ?? snapshot.sekolah,
+                    kelas: nextKelas,
+                    siswa: patch.siswa ?? snapshot.siswa,
+                    dapodikConfig: patch.lastSyncAt
+                      ? { ...snapshot.dapodikConfig, lastSyncAt: patch.lastSyncAt }
+                      : snapshot.dapodikConfig,
+                    dapodikLogs: [patch.log, ...snapshot.dapodikLogs].slice(0, 50),
+                  });
+                }}
+              />
+            )}
+
+            {activeTab === 'database' && (
+              <DatabaseOfflineView
+                snapshot={snapshot}
+                storageEngine={storageEngine}
+                lastSavedAt={lastSavedAt}
+                onRestoreSnapshot={async (next: ERaporDatabaseSnapshot) => {
+                  const engine = await saveOfflineDatabase(next);
+                  setStorageEngine(engine);
+                  setSnapshot(next);
+                  setLastSavedAt(new Date().toISOString());
+                  if (next.kelas.length > 0) {
+                    setSelectedKelasId(next.kelas[0].id);
+                  }
+                }}
+                onResetSample={async () => {
+                  const fresh = await resetToSampleDatabase();
+                  setSnapshot(fresh);
+                  setLastSavedAt(new Date().toISOString());
+                  if (fresh.kelas.length > 0) {
+                    setSelectedKelasId(fresh.kelas[0].id);
+                  }
+                }}
+                onClearEmpty={async () => {
+                  const empty = await clearToEmptyDatabase();
+                  setSnapshot(empty);
+                  setLastSavedAt(new Date().toISOString());
+                  setSelectedKelasId('all');
+                }}
+              />
+            )}
+          </div>
+        </main>
+      </div>
+
+      <DonasiModal open={donasiOpen} onClose={() => setDonasiOpen(false)} />
+    </div>
+  );
+}
