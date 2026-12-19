@@ -1,8 +1,11 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   Activity,
   Download,
+  Eye,
+  EyeOff,
   FileSpreadsheet,
+  Info,
   RefreshCw,
   Send,
   Upload,
@@ -42,7 +45,11 @@ export function DapodikView({
   onSaveConfig,
   onApplyDapodikSync,
 }: DapodikViewProps) {
-  const [form, setForm] = useState<DapodikConfig>(snapshot.dapodikConfig);
+  const [form, setForm] = useState<DapodikConfig>(() => ({
+    ...snapshot.dapodikConfig,
+    npsn: snapshot.dapodikConfig.npsn || snapshot.sekolah.npsn || '',
+  }));
+  const [showToken, setShowToken] = useState(false);
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [statusBanner, setStatusBanner] = useState<{
     ok: boolean;
@@ -51,6 +58,22 @@ export function DapodikView({
   } | null>(null);
 
   const jsonFileRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    setForm((prev) => ({
+      ...prev,
+      npsn: prev.npsn || snapshot.dapodikConfig.npsn || snapshot.sekolah.npsn || '',
+    }));
+  }, [snapshot.sekolah.npsn, snapshot.dapodikConfig.npsn]);
+
+  const isLocalHostTarget = /^https?:\/\/(localhost|127\.0\.0\.1)(:|\/|$)/i.test(
+    form.baseUrl.trim().startsWith('http') ? form.baseUrl.trim() : `http://${form.baseUrl.trim()}`
+  );
+  const isCloudHost =
+    typeof window !== 'undefined' &&
+    !['localhost', '127.0.0.1'].includes(window.location.hostname) &&
+    !window.location.hostname.startsWith('192.168.') &&
+    !window.location.hostname.startsWith('10.');
 
   const createLog = (
     action: string,
@@ -199,6 +222,70 @@ export function DapodikView({
     setBusyAction(null);
   };
 
+  const handlePullAll = async () => {
+    setBusyAction('all');
+    setStatusBanner(null);
+    onSaveConfig(form);
+
+    let nextSekolah = snapshot.sekolah;
+    let nextKelas = snapshot.kelas;
+    let nextSiswa = snapshot.siswa;
+    const summaryParts: string[] = [];
+
+    const sekRes = await callDapodikWebService(form, '/WebService/getSekolah', 'GET');
+    if (!sekRes.ok) {
+      const msg = sekRes.error || `Gagal menarik sekolah (HTTP ${sekRes.status}).`;
+      setStatusBanner({ ok: false, message: msg, detail: sekRes.targetUrl });
+      onApplyDapodikSync({
+        log: createLog('Sinkronisasi Semua Data', '/WebService/getSekolah', form.mode, 'error', 0, msg),
+      });
+      setBusyAction(null);
+      return;
+    }
+
+    const mappedSekolah = mapDapodikSekolahToLocal(sekRes.data, nextSekolah);
+    if (mappedSekolah) {
+      nextSekolah = mappedSekolah;
+      summaryParts.push(`Sekolah: ${mappedSekolah.namaSekolah}`);
+    }
+
+    const rmbRes = await callDapodikWebService(form, '/WebService/getRombonganBelajar', 'GET');
+    let totalRombel = 0;
+    if (rmbRes.ok) {
+      const rmb = mapDapodikRombelToLocal(rmbRes.data, nextKelas);
+      nextKelas = rmb.merged;
+      totalRombel = rmb.added + rmb.updated;
+      summaryParts.push(`Rombel: +${rmb.added} / ${rmb.updated} diperbarui`);
+    }
+
+    const pdRes = await callDapodikWebService(form, '/WebService/getPesertaDidik', 'GET');
+    let totalSiswa = 0;
+    if (pdRes.ok) {
+      const pd = mapDapodikPesertaDidikToLocal(pdRes.data, nextSiswa, nextKelas);
+      nextSiswa = pd.merged;
+      totalSiswa = pd.added + pd.updated;
+      summaryParts.push(`Siswa: +${pd.added} / ${pd.updated} diperbarui`);
+    }
+
+    const msg = `Sinkronisasi selesai (${summaryParts.join(' · ') || 'data diperbarui'}).`;
+    setStatusBanner({ ok: true, message: msg });
+    onApplyDapodikSync({
+      sekolah: nextSekolah,
+      kelas: nextKelas,
+      siswa: nextSiswa,
+      lastSyncAt: new Date().toISOString(),
+      log: createLog(
+        'Sinkronisasi Semua Data',
+        'getSekolah + getRombonganBelajar + getPesertaDidik',
+        form.mode,
+        'success',
+        1 + totalRombel + totalSiswa,
+        msg
+      ),
+    });
+    setBusyAction(null);
+  };
+
   const handlePushNilai = async () => {
     setBusyAction('push');
     onSaveConfig(form);
@@ -334,6 +421,18 @@ export function DapodikView({
         </div>
       )}
 
+      {isCloudHost && isLocalHostTarget && (
+        <div className="flex items-start gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-900">
+          <Info className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
+          <div className="leading-relaxed">
+            <p className="font-bold">Catatan penting untuk URL <span className="font-mono">localhost:5774</span></p>
+            <p className="mt-0.5">
+              Anda sedang membuka aplikasi dari server cloud, sehingga mode <strong>Server Bridge PC (Proxy)</strong> tidak bisa menjangkau Dapodik di laptop Anda. Untuk terhubung langsung ke Dapodik lokal, jalankan X-Degan Rapor di PC operator (<span className="font-mono">npm run dev</span> / <span className="font-mono">npm run start</span>), atau gunakan fitur <strong>Impor File JSON Dapodik</strong> di bawah.
+            </p>
+          </div>
+        </div>
+      )}
+
       {/* Konfigurasi WebService */}
       <form onSubmit={handleSaveSettings} className="rounded-xl border border-slate-200 bg-white p-6 space-y-5">
         <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
@@ -347,9 +446,9 @@ export function DapodikView({
             type="button"
             disabled={busyAction !== null}
             onClick={handleTestConnection}
-            className="inline-flex items-center gap-2 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-medium text-slate-800 hover:bg-slate-50 disabled:opacity-60 whitespace-nowrap self-start"
+            className="inline-flex items-center gap-2 rounded-lg border border-blue-200 bg-blue-50 px-3.5 py-2 text-xs font-semibold text-[#0f4494] hover:bg-blue-100 disabled:opacity-60 whitespace-nowrap self-start"
           >
-            <Activity className="h-4 w-4 text-blue-700" />
+            <Activity className="h-4 w-4" />
             {busyAction === 'test' ? 'Menguji...' : 'Uji Koneksi WebService'}
           </button>
         </div>
@@ -395,21 +494,31 @@ export function DapodikView({
 
           <div className="md:col-span-2 lg:col-span-3">
             <label className="block text-xs font-medium text-slate-700 mb-1.5">
-              Bearer Token WebService Dapodik
+              Token WebService Dapodik (tanpa kata &quot;Bearer&quot; pun boleh)
             </label>
-            <input
-              type="password"
-              value={form.token}
-              onChange={(e) => setForm({ ...form, token: e.target.value })}
-              placeholder="Tempel token WebService dari aplikasi Dapodik..."
-              className="w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-sm text-slate-900 focus:border-blue-700 focus:outline-none"
-            />
+            <div className="relative">
+              <input
+                type={showToken ? 'text' : 'password'}
+                value={form.token}
+                onChange={(e) => setForm({ ...form, token: e.target.value })}
+                placeholder="Tempel token WebService dari aplikasi Dapodik..."
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 pr-10 font-mono text-sm text-slate-900 focus:border-[#0f4494] focus:outline-none"
+              />
+              <button
+                type="button"
+                onClick={() => setShowToken((v) => !v)}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded p-1 text-slate-400 hover:text-slate-700"
+                title={showToken ? 'Sembunyikan token' : 'Tampilkan token'}
+              >
+                {showToken ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+              </button>
+            </div>
           </div>
 
           <div className="flex items-end">
             <button
               type="submit"
-              className="w-full rounded-lg bg-blue-800 px-4 py-2 text-sm font-medium text-white hover:bg-blue-900"
+              className="w-full rounded-lg bg-[#0f4494] px-4 py-2 text-sm font-semibold text-white hover:bg-[#0b3473]"
             >
               Simpan Pengaturan
             </button>
@@ -427,6 +536,18 @@ export function DapodikView({
           </p>
 
           <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+            <button
+              type="button"
+              disabled={busyAction !== null}
+              onClick={handlePullAll}
+              className="sm:col-span-2 inline-flex items-center justify-center gap-2 rounded-lg bg-[#0f4494] px-4 py-2.5 text-xs font-semibold text-white hover:bg-[#0b3473] disabled:opacity-60"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${busyAction === 'all' ? 'animate-spin' : ''}`} />
+              {busyAction === 'all'
+                ? 'Menyinkronkan Semua Data...'
+                : 'Tarik Semua (Sekolah + Rombel + Siswa)'}
+            </button>
+
             <button
               type="button"
               disabled={busyAction !== null}
@@ -492,7 +613,7 @@ export function DapodikView({
               type="button"
               disabled={busyAction !== null}
               onClick={handlePushNilai}
-              className="w-full inline-flex items-center justify-center gap-2 rounded-lg bg-blue-800 px-4 py-2.5 text-xs font-medium text-white hover:bg-blue-900 disabled:opacity-60"
+              className="w-full inline-flex items-center justify-center gap-2 rounded-lg bg-[#0f4494] px-4 py-2.5 text-xs font-semibold text-white hover:bg-[#0b3473] disabled:opacity-60"
             >
               <Send className="h-3.5 w-3.5" />
               {busyAction === 'push' ? 'Mengirim Nilai...' : 'Kirim Nilai ke WebService Dapodik'}

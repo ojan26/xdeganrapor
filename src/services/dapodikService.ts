@@ -15,53 +15,155 @@ export interface DapodikResponse {
   error?: string;
 }
 
+function normalizeClientBaseUrl(rawBase: string): string {
+  let candidate = rawBase.trim();
+  if (!candidate) return '';
+  if (!/^https?:\/\//i.test(candidate)) {
+    candidate = `http://${candidate}`;
+  }
+  const parsed = new URL(candidate);
+  parsed.pathname = parsed.pathname.replace(/\/+$/, '').replace(/\/webservice$/i, '');
+  parsed.search = '';
+  parsed.hash = '';
+  return `${parsed.origin}${parsed.pathname}`;
+}
+
+function cleanBearerToken(rawToken: string): string {
+  return rawToken.trim().replace(/^bearer\s+/i, '').trim();
+}
+
 export async function callDapodikWebService(
   config: DapodikConfig,
   endpoint: string,
   method: 'GET' | 'POST' = 'GET',
   payload?: unknown
 ): Promise<DapodikResponse> {
-  const normalizedBase = config.baseUrl.replace(/\/+$/, '');
+  const trimmedNpsn = config.npsn.trim();
+  const cleanToken = cleanBearerToken(config.token);
+
+  if (!config.baseUrl.trim()) {
+    return {
+      ok: false,
+      status: 0,
+      error: 'URL Host Dapodik belum diisi. Contoh: http://localhost:5774',
+    };
+  }
+
+  if (!trimmedNpsn) {
+    return {
+      ok: false,
+      status: 0,
+      error: 'NPSN Sekolah belum diisi. Masukkan 8 digit NPSN terlebih dahulu.',
+    };
+  }
+
+  let normalizedBase: string;
+  try {
+    normalizedBase = normalizeClientBaseUrl(config.baseUrl);
+  } catch {
+    return {
+      ok: false,
+      status: 0,
+      error: 'Format URL Host Dapodik tidak valid. Contoh: http://localhost:5774',
+    };
+  }
+
   const normalizedEndpoint = endpoint.startsWith('/') ? endpoint : `/${endpoint}`;
 
   if (config.mode === 'direct') {
-    const url = new URL(`${normalizedBase}${normalizedEndpoint}`);
-    if (!url.searchParams.has('npsn')) {
-      url.searchParams.set('npsn', config.npsn.trim());
+    let url: URL;
+    try {
+      url = new URL(`${normalizedBase}${normalizedEndpoint}`);
+      if (!url.searchParams.has('npsn')) {
+        url.searchParams.set('npsn', trimmedNpsn);
+      }
+    } catch {
+      return {
+        ok: false,
+        status: 0,
+        error: 'URL endpoint Dapodik tidak valid.',
+      };
     }
+
     try {
       const headers: Record<string, string> = {
         Accept: 'application/json',
-        'Content-Type': 'application/json',
       };
-      if (config.token.trim()) {
-        headers['Authorization'] = `Bearer ${config.token.trim()}`;
+      // Only attach Content-Type on POST to avoid unnecessary CORS preflight on GET
+      if (method === 'POST') {
+        headers['Content-Type'] = 'application/json';
+      }
+      if (cleanToken) {
+        headers['Authorization'] = `Bearer ${cleanToken}`;
       }
       const res = await fetch(url.toString(), {
         method,
         headers,
-        body: method === 'POST' && payload ? JSON.stringify(payload) : undefined,
+        body: method === 'POST' && payload !== undefined ? JSON.stringify(payload) : undefined,
       });
       const text = await res.text();
+      const trimmed = text.trim();
       let data: unknown = text;
-      try {
-        data = JSON.parse(text);
-      } catch {
-        // leave as raw text
+      let isJson = false;
+      if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
+        try {
+          data = JSON.parse(trimmed);
+          isJson = true;
+        } catch {
+          // leave as raw text
+        }
       }
+
+      if (!res.ok) {
+        let errorMsg = `HTTP ${res.status} dari server Dapodik.`;
+        if (res.status === 401 || res.status === 403) {
+          errorMsg = `Token WebService ditolak (HTTP ${res.status}). Periksa kembali Token di Pengaturan → Web Service Dapodik.`;
+        } else if (res.status === 404) {
+          errorMsg = `Endpoint ${normalizedEndpoint} tidak ditemukan (HTTP 404).`;
+        }
+        return {
+          ok: false,
+          status: res.status,
+          targetUrl: url.toString(),
+          data,
+          error: errorMsg,
+        };
+      }
+
+      if (!isJson && /^<!doctype html|^<html/i.test(trimmed)) {
+        return {
+          ok: false,
+          status: res.status,
+          targetUrl: url.toString(),
+          error: 'Server mengembalikan HTML, bukan JSON WebService Dapodik. Pastikan port 5774 benar.',
+        };
+      }
+
+      if (isJson && data && typeof data === 'object' && !Array.isArray(data)) {
+        const obj = data as Record<string, unknown>;
+        if (obj.success === false) {
+          return {
+            ok: false,
+            status: res.status,
+            targetUrl: url.toString(),
+            data,
+            error: String(obj.message || obj.error || 'Dapodik menolak permintaan. Periksa NPSN dan Token.'),
+          };
+        }
+      }
+
       return {
-        ok: res.ok,
+        ok: true,
         status: res.status,
         targetUrl: url.toString(),
         data,
-        error: res.ok ? undefined : `HTTP ${res.status} dari server Dapodik`,
       };
     } catch (err) {
       return {
         ok: false,
         status: 0,
         targetUrl: url.toString(),
-        error: `Direct Fetch diblokir browser (CORS/Mixed Content) atau Dapodik belum aktif: ${
+        error: `Koneksi langsung diblokir browser (CORS/Mixed Content/HTTPS ke HTTP lokal) atau Dapodik belum aktif: ${
           err instanceof Error ? err.message : String(err)
         }`,
       };
@@ -75,8 +177,8 @@ export async function callDapodikWebService(
       body: JSON.stringify({
         baseUrl: normalizedBase,
         endpoint: normalizedEndpoint,
-        npsn: config.npsn.trim(),
-        token: config.token.trim(),
+        npsn: trimmedNpsn,
+        token: cleanToken,
         method,
         payload,
       }),
@@ -144,6 +246,7 @@ export function mapDapodikSekolahToLocal(
     email: str(item.email, current.email),
     website: str(item.website, current.website),
     kepalaSekolah: str(item.nama_kepala_sekolah || item.kepala_sekolah, current.kepalaSekolah),
+    nipKepalaSekolah: str(item.nip_kepala_sekolah || item.nip_kepsek, current.nipKepalaSekolah),
   };
 }
 
@@ -165,14 +268,26 @@ export function mapDapodikRombelToLocal(
   const result = [...existingKelas];
 
   for (const row of rows) {
+    // Skip non-class rombels (e.g., ekskul) when Dapodik supplies jenis_rombel
+    const jenisRombel = str(row.jenis_rombel);
+    const jenisRombelStr = str(row.jenis_rombel_str).toLowerCase();
+    if (
+      (jenisRombel && jenisRombel !== '1' && jenisRombel !== '13') ||
+      (jenisRombelStr && !jenisRombelStr.includes('kelas') && !jenisRombelStr.includes('reguler'))
+    ) {
+      continue;
+    }
+
     const rombelId = str(row.rombongan_belajar_id || row.rombel_id || row.id);
     const nama = str(row.nama || row.nama_rombel);
     if (!nama) continue;
 
-    const rawTingkat = Number(row.tingkat_pendidikan_id ?? row.tingkat ?? 1);
+    const rawTingkatStr = str(row.tingkat_pendidikan_id ?? row.tingkat_pendidikan_id_str ?? row.tingkat);
+    const matchedDigit = rawTingkatStr.match(/[1-6]/);
+    const rawTingkat = matchedDigit ? Number(matchedDigit[0]) : 1;
     const tingkat = Number.isFinite(rawTingkat) && rawTingkat >= 1 && rawTingkat <= 6 ? rawTingkat : 1;
     const waliKelas = str(row.ptk_id_str || row.wali_kelas || row.nama_wali_kelas, 'Belum Ditentukan');
-    const nipWali = str(row.nip_wali_kelas || row.nip, '');
+    const nipWali = str(row.nip_wali_kelas || row.nip_ptk || row.nip, '');
 
     const existing = (rombelId && byRombelId.get(rombelId)) || byName.get(nama.toLowerCase());
     if (existing) {
