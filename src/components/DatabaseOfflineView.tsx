@@ -15,6 +15,7 @@ interface DatabaseOfflineViewProps {
   onRestoreSnapshot: (next: ERaporDatabaseSnapshot) => Promise<void>;
   onResetSample: () => Promise<void>;
   onClearEmpty: () => Promise<void>;
+  onBackupDownloaded?: () => void;
 }
 
 export function DatabaseOfflineView({
@@ -24,6 +25,7 @@ export function DatabaseOfflineView({
   onRestoreSnapshot,
   onResetSample,
   onClearEmpty,
+  onBackupDownloaded,
 }: DatabaseOfflineViewProps) {
   const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
   const [confirmMode, setConfirmMode] = useState<'sample' | 'empty' | null>(null);
@@ -34,6 +36,7 @@ export function DatabaseOfflineView({
 
   const handleBackupDownload = () => {
     downloadDatabaseBackupFile(snapshot);
+    onBackupDownloaded?.();
     setNotice({
       ok: true,
       text: 'File cadangan database (.json) berhasil diunduh ke folder Downloads di PC Anda.',

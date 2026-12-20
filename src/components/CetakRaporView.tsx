@@ -1,5 +1,14 @@
 import { useMemo, useState } from 'react';
-import { Download, FileStack, Printer } from 'lucide-react';
+import {
+  AlertCircle,
+  CheckCircle2,
+  ChevronDown,
+  ChevronUp,
+  Download,
+  FileStack,
+  Printer,
+  Stamp,
+} from 'lucide-react';
 import {
   exportBatchClassRaporPdf,
   exportSingleRaporPdf,
@@ -24,6 +33,7 @@ interface CetakRaporViewProps {
   catatanList: CatatanSiswa[];
   selectedKelasId: string;
   onSelectKelas: (id: string) => void;
+  onSaveSekolah?: (next: SekolahInfo) => void;
 }
 
 function IdentityHeader({
@@ -116,6 +126,7 @@ export function CetakRaporView({
   catatanList,
   selectedKelasId,
   onSelectKelas,
+  onSaveSekolah,
 }: CetakRaporViewProps) {
   const activeKelas = kelasList.find((k) => k.id === selectedKelasId) ?? kelasList[0];
   const studentsInClass = useMemo(
@@ -124,6 +135,16 @@ export function CetakRaporView({
   );
 
   const [selectedSiswaId, setSelectedSiswaId] = useState<string>('');
+  const [checklistOpen, setChecklistOpen] = useState(true);
+  const [readinessFilter, setReadinessFilter] = useState<'all' | 'ready' | 'incomplete'>('all');
+  const [localShowDigitalSig, setLocalShowDigitalSig] = useState<boolean>(
+    sekolah.tampilkanTtdDigital !== false
+  );
+
+  const showDigitalSig = onSaveSekolah
+    ? sekolah.tampilkanTtdDigital !== false
+    : localShowDigitalSig;
+
   const activeSiswa =
     studentsInClass.find((s) => s.id === selectedSiswaId) ?? studentsInClass[0];
 
@@ -131,6 +152,73 @@ export function CetakRaporView({
     () => [...mapelList].sort((a, b) => a.urutan - b.urutan),
     [mapelList]
   );
+
+  const readinessItems = useMemo(() => {
+    const mapelIds = new Set(sortedMapel.map((m) => m.id));
+    return studentsInClass.map((s) => {
+      const sNilai = nilaiList.filter(
+        (n) =>
+          n.siswaId === s.id &&
+          n.tahunAjaran === sekolah.tahunAjaran &&
+          n.semester === sekolah.semester &&
+          mapelIds.has(n.mapelId)
+      );
+      const filledNilai = sNilai.filter((n) => n.nilaiAkhir > 0).length;
+      const nilaiLengkap = sortedMapel.length > 0 && filledNilai >= sortedMapel.length;
+      const filledDeskripsi = sNilai.filter(
+        (n) => Boolean(n.deskripsiTercapai?.trim() || n.deskripsiPerluBimbingan?.trim())
+      ).length;
+      const deskripsiLengkap = sortedMapel.length > 0 && filledDeskripsi >= sortedMapel.length;
+
+      const cat = catatanList.find(
+        (c) =>
+          c.siswaId === s.id &&
+          c.tahunAjaran === sekolah.tahunAjaran &&
+          c.semester === sekolah.semester
+      );
+      const kokurikulerAda = Boolean(cat?.kokurikuler?.trim());
+      const absensiCatatanAda = Boolean(cat && cat.catatanWaliKelas?.trim().length > 0);
+      const ready = nilaiLengkap && deskripsiLengkap && kokurikulerAda && absensiCatatanAda;
+
+      return {
+        siswa: s,
+        filledNilai,
+        totalMapel: sortedMapel.length,
+        nilaiLengkap,
+        filledDeskripsi,
+        deskripsiLengkap,
+        kokurikulerAda,
+        absensiCatatanAda,
+        ready,
+      };
+    });
+  }, [studentsInClass, sortedMapel, nilaiList, catatanList, sekolah.tahunAjaran, sekolah.semester]);
+
+  const readyCount = readinessItems.filter((item) => item.ready).length;
+  const incompleteCount = readinessItems.length - readyCount;
+  const visibleReadiness = readinessItems.filter((item) => {
+    if (readinessFilter === 'ready') return item.ready;
+    if (readinessFilter === 'incomplete') return !item.ready;
+    return true;
+  });
+
+  const hasAnyDigitalSigAsset = Boolean(
+    sekolah.ttdKepalaSekolahDataUrl ||
+      sekolah.stempelSekolahDataUrl ||
+      activeKelas?.ttdWaliKelasDataUrl
+  );
+
+  const effectiveSekolah = useMemo(
+    () => ({ ...sekolah, tampilkanTtdDigital: showDigitalSig }),
+    [sekolah, showDigitalSig]
+  );
+
+  const handleToggleDigitalSig = (checked: boolean) => {
+    setLocalShowDigitalSig(checked);
+    if (onSaveSekolah) {
+      onSaveSekolah({ ...sekolah, tampilkanTtdDigital: checked });
+    }
+  };
 
   const buildRenderData = (siswa: Siswa): RaporRenderData | null => {
     if (!activeKelas) return null;
@@ -147,7 +235,7 @@ export function CetakRaporView({
         c.semester === sekolah.semester
     );
     return {
-      sekolah,
+      sekolah: effectiveSekolah,
       kelas: activeKelas,
       siswa,
       mapelList: sortedMapel,
@@ -168,7 +256,7 @@ export function CetakRaporView({
     const items = studentsInClass
       .map((s) => buildRenderData(s))
       .filter((x): x is RaporRenderData => x !== null);
-    exportBatchClassRaporPdf(items, activeKelas.nama, sekolah);
+    exportBatchClassRaporPdf(items, activeKelas.nama, effectiveSekolah);
   };
 
   const handleDirectPrint = () => {
@@ -230,42 +318,232 @@ export function CetakRaporView({
         </div>
       </div>
 
-      {/* Selector Bar (hidden on print) */}
-      <div className="no-print grid grid-cols-1 gap-4 md:grid-cols-2">
-        <div>
-          <label className="block text-xs font-medium text-slate-600 mb-1.5">
-            Pilih Rombel / Kelas
-          </label>
-          <select
-            value={activeKelas.id}
-            onChange={(e) => {
-              onSelectKelas(e.target.value);
-              setSelectedSiswaId('');
-            }}
-            className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"
-          >
-            {kelasList.map((k) => (
-              <option key={k.id} value={k.id}>
-                {k.nama}
-              </option>
-            ))}
-          </select>
+      {/* Selector Bar & Digital Signature Toggle (hidden on print) */}
+      <div className="no-print space-y-4">
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+          <div>
+            <label className="block text-xs font-medium text-slate-600 mb-1.5">
+              Pilih Rombel / Kelas
+            </label>
+            <select
+              value={activeKelas.id}
+              onChange={(e) => {
+                onSelectKelas(e.target.value);
+                setSelectedSiswaId('');
+              }}
+              className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"
+            >
+              {kelasList.map((k) => (
+                <option key={k.id} value={k.id}>
+                  {k.nama}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className="block text-xs font-medium text-slate-600 mb-1.5">
+              Pilih Peserta Didik
+            </label>
+            <select
+              value={activeSiswa.id}
+              onChange={(e) => setSelectedSiswaId(e.target.value)}
+              className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"
+            >
+              {studentsInClass.map((s, idx) => (
+                <option key={s.id} value={s.id}>
+                  {idx + 1}. {s.nama} ({s.nisn})
+                </option>
+              ))}
+            </select>
+          </div>
         </div>
-        <div>
-          <label className="block text-xs font-medium text-slate-600 mb-1.5">
-            Pilih Peserta Didik
+
+        {/* Digital Signature Quick Toggle */}
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-xs">
+          <label className="inline-flex items-center gap-2 font-semibold text-slate-700 cursor-pointer select-none">
+            <input
+              type="checkbox"
+              checked={showDigitalSig}
+              onChange={(e) => handleToggleDigitalSig(e.target.checked)}
+              className="h-4 w-4 rounded border-slate-300 accent-[#0f4494]"
+            />
+            <Stamp className="h-3.5 w-3.5 text-[#0f4494]" />
+            Tampilkan Tanda Tangan &amp; Stempel Digital pada rapor
           </label>
-          <select
-            value={activeSiswa.id}
-            onChange={(e) => setSelectedSiswaId(e.target.value)}
-            className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"
+          <span className="text-[11px] text-slate-500">
+            {hasAnyDigitalSigAsset
+              ? showDigitalSig
+                ? 'Aktif — gambar TTD/stempel otomatis dicetak.'
+                : 'Disembunyikan — siap untuk tanda tangan basah.'
+              : 'Belum ada gambar TTD/stempel. Unggah di menu Profile & Data Rombel.'}
+          </span>
+        </div>
+
+        {/* Collapsible Checklist Kesiapan Cetak Rapor */}
+        <div className="rounded-xl border border-slate-200 bg-white overflow-hidden">
+          <button
+            type="button"
+            onClick={() => setChecklistOpen((v) => !v)}
+            className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left hover:bg-slate-50 transition-colors"
           >
-            {studentsInClass.map((s, idx) => (
-              <option key={s.id} value={s.id}>
-                {idx + 1}. {s.nama} ({s.nisn})
-              </option>
-            ))}
-          </select>
+            <div className="flex flex-wrap items-center gap-2.5">
+              {incompleteCount === 0 ? (
+                <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0" />
+              ) : (
+                <AlertCircle className="h-4 w-4 text-amber-600 shrink-0" />
+              )}
+              <span className="text-xs font-bold text-slate-900">
+                Checklist Kesiapan Cetak Rapor — {activeKelas.nama}
+              </span>
+              <span className="rounded-md bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-[11px] font-semibold text-emerald-800 tabular-nums">
+                Siap Cetak: {readyCount}/{readinessItems.length}
+              </span>
+              {incompleteCount > 0 && (
+                <span className="rounded-md bg-amber-50 border border-amber-200 px-2 py-0.5 text-[11px] font-semibold text-amber-800 tabular-nums">
+                  Perlu Dilengkapi: {incompleteCount}
+                </span>
+              )}
+            </div>
+            {checklistOpen ? (
+              <ChevronUp className="h-4 w-4 text-slate-400 shrink-0" />
+            ) : (
+              <ChevronDown className="h-4 w-4 text-slate-400 shrink-0" />
+            )}
+          </button>
+
+          {checklistOpen && (
+            <div className="border-t border-slate-200 px-4 py-3 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setReadinessFilter('all')}
+                    className={`rounded-lg px-2.5 py-1 text-[11px] font-semibold ${
+                      readinessFilter === 'all'
+                        ? 'bg-[#0f4494] text-white'
+                        : 'border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
+                    }`}
+                  >
+                    Semua ({readinessItems.length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setReadinessFilter('ready')}
+                    className={`rounded-lg px-2.5 py-1 text-[11px] font-semibold ${
+                      readinessFilter === 'ready'
+                        ? 'bg-emerald-700 text-white'
+                        : 'border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
+                    }`}
+                  >
+                    Siap Cetak ({readyCount})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setReadinessFilter('incomplete')}
+                    className={`rounded-lg px-2.5 py-1 text-[11px] font-semibold ${
+                      readinessFilter === 'incomplete'
+                        ? 'bg-amber-600 text-white'
+                        : 'border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
+                    }`}
+                  >
+                    Perlu Dilengkapi ({incompleteCount})
+                  </button>
+                </div>
+                <p className="text-[11px] text-slate-500">
+                  Klik nama siswa untuk membuka pratinjau rapornya.
+                </p>
+              </div>
+
+              <div className="max-h-60 overflow-y-auto overflow-x-auto rounded-lg border border-slate-200">
+                <table className="w-full text-left text-[11.5px]">
+                  <thead className="sticky top-0 border-b border-slate-200 bg-slate-50 font-semibold text-slate-600">
+                    <tr>
+                      <th className="px-3 py-2">Nama Siswa</th>
+                      <th className="px-2.5 py-2 text-center whitespace-nowrap">Nilai Mapel</th>
+                      <th className="px-2.5 py-2 text-center whitespace-nowrap">Deskripsi TP</th>
+                      <th className="px-2.5 py-2 text-center whitespace-nowrap">Kokurikuler</th>
+                      <th className="px-2.5 py-2 text-center whitespace-nowrap">Absensi &amp; Catatan</th>
+                      <th className="px-3 py-2 text-center whitespace-nowrap">Status</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {visibleReadiness.map((item) => {
+                      const isCurrent = item.siswa.id === activeSiswa.id;
+                      return (
+                        <tr
+                          key={item.siswa.id}
+                          onClick={() => setSelectedSiswaId(item.siswa.id)}
+                          className={`cursor-pointer transition-colors ${
+                            isCurrent ? 'bg-blue-50/80' : 'hover:bg-slate-50'
+                          }`}
+                        >
+                          <td className="px-3 py-2 font-medium text-slate-900">
+                            {item.siswa.nama}
+                          </td>
+                          <td className="px-2.5 py-2 text-center tabular-nums">
+                            <span
+                              className={
+                                item.nilaiLengkap
+                                  ? 'font-semibold text-emerald-700'
+                                  : 'font-semibold text-amber-700'
+                              }
+                            >
+                              {item.filledNilai}/{item.totalMapel}
+                            </span>
+                          </td>
+                          <td className="px-2.5 py-2 text-center tabular-nums">
+                            <span
+                              className={
+                                item.deskripsiLengkap
+                                  ? 'font-semibold text-emerald-700'
+                                  : 'font-semibold text-amber-700'
+                              }
+                            >
+                              {item.filledDeskripsi}/{item.totalMapel}
+                            </span>
+                          </td>
+                          <td className="px-2.5 py-2 text-center">
+                            {item.kokurikulerAda ? (
+                              <span className="font-semibold text-emerald-700">Lengkap</span>
+                            ) : (
+                              <span className="text-amber-700">Kosong</span>
+                            )}
+                          </td>
+                          <td className="px-2.5 py-2 text-center">
+                            {item.absensiCatatanAda ? (
+                              <span className="font-semibold text-emerald-700">Lengkap</span>
+                            ) : (
+                              <span className="text-amber-700">Kosong</span>
+                            )}
+                          </td>
+                          <td className="px-3 py-2 text-center">
+                            {item.ready ? (
+                              <span className="inline-flex items-center gap-1 rounded bg-emerald-50 px-2 py-0.5 text-[10.5px] font-semibold text-emerald-800 border border-emerald-200">
+                                <CheckCircle2 className="h-3 w-3" />
+                                Siap Cetak
+                              </span>
+                            ) : (
+                              <span className="inline-flex items-center gap-1 rounded bg-amber-50 px-2 py-0.5 text-[10.5px] font-semibold text-amber-800 border border-amber-200">
+                                <AlertCircle className="h-3 w-3" />
+                                Belum Lengkap
+                              </span>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                    {visibleReadiness.length === 0 && (
+                      <tr>
+                        <td colSpan={6} className="px-4 py-5 text-center text-slate-500">
+                          Tidak ada siswa dalam filter ini.
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
         </div>
       </div>
 
@@ -459,7 +737,22 @@ export function CetakRaporView({
 
             <div className="pt-4 text-center">
               <p>Kepala Sekolah</p>
-              <div className="h-16" />
+              <div className="relative h-16 flex items-center justify-center">
+                {showDigitalSig && sekolah.stempelSekolahDataUrl && (
+                  <img
+                    src={sekolah.stempelSekolahDataUrl}
+                    alt="Stempel Sekolah"
+                    className="pointer-events-none absolute -left-2 top-0 h-20 w-20 object-contain opacity-90"
+                  />
+                )}
+                {showDigitalSig && sekolah.ttdKepalaSekolahDataUrl && (
+                  <img
+                    src={sekolah.ttdKepalaSekolahDataUrl}
+                    alt="TTD Kepala Sekolah"
+                    className="relative z-10 h-14 max-w-[140px] object-contain"
+                  />
+                )}
+              </div>
               <p className="font-bold underline">
                 {sekolah.kepalaSekolah || '........................'}
               </p>
@@ -472,7 +765,15 @@ export function CetakRaporView({
                 {formatTanggalIndonesia(sekolah.tanggalRapor)}
               </p>
               <p>Wali Kelas</p>
-              <div className="h-16" />
+              <div className="h-16 flex items-center justify-center">
+                {showDigitalSig && activeKelas.ttdWaliKelasDataUrl && (
+                  <img
+                    src={activeKelas.ttdWaliKelasDataUrl}
+                    alt="TTD Wali Kelas"
+                    className="h-14 max-w-[140px] object-contain"
+                  />
+                )}
+              </div>
               <p className="font-bold underline">
                 {activeKelas.waliKelas || '........................'}
               </p>

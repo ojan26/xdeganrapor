@@ -448,8 +448,47 @@ function renderSingleStudentRapor(doc: jsPDF, data: RaporRenderData, isFirstPage
   doc.text('Orang Tua Murid', col1X, sigTop + 4.5);
   doc.text('...................................', col1X, sigTop + 26);
 
-  // Kolom Tengah: Kepala Sekolah
+  const showDigitalSig = sekolah.tampilkanTtdDigital !== false;
+  const detectImageFormat = (dataUrl: string): 'PNG' | 'JPEG' | 'WEBP' => {
+    if (dataUrl.startsWith('data:image/jpeg') || dataUrl.startsWith('data:image/jpg')) return 'JPEG';
+    if (dataUrl.startsWith('data:image/webp')) return 'WEBP';
+    return 'PNG';
+  };
+
+  // Kolom Tengah: Kepala Sekolah (+ Stempel)
   doc.text('Kepala Sekolah', col2X, sigTop + 4.5, { align: 'center' });
+  if (showDigitalSig && sekolah.stempelSekolahDataUrl) {
+    try {
+      doc.addImage(
+        sekolah.stempelSekolahDataUrl,
+        detectImageFormat(sekolah.stempelSekolahDataUrl),
+        col2X - 24,
+        sigTop + 4.5,
+        22,
+        22,
+        undefined,
+        'FAST'
+      );
+    } catch {
+      // Abaikan jika gambar stempel tidak valid
+    }
+  }
+  if (showDigitalSig && sekolah.ttdKepalaSekolahDataUrl) {
+    try {
+      doc.addImage(
+        sekolah.ttdKepalaSekolahDataUrl,
+        detectImageFormat(sekolah.ttdKepalaSekolahDataUrl),
+        col2X - 16,
+        sigTop + 6.5,
+        32,
+        16,
+        undefined,
+        'FAST'
+      );
+    } catch {
+      // Abaikan jika gambar TTD KS tidak valid
+    }
+  }
   const ksName = sekolah.kepalaSekolah || '........................';
   doc.setFont('helvetica', 'bold');
   doc.text(ksName, col2X, sigTop + 25.5, { align: 'center' });
@@ -462,6 +501,22 @@ function renderSingleStudentRapor(doc: jsPDF, data: RaporRenderData, isFirstPage
   // Kolom Kanan: Wali Kelas
   doc.text(dateLine, col3X, sigTop, { align: 'center' });
   doc.text('Wali Kelas', col3X, sigTop + 4.5, { align: 'center' });
+  if (showDigitalSig && kelas.ttdWaliKelasDataUrl) {
+    try {
+      doc.addImage(
+        kelas.ttdWaliKelasDataUrl,
+        detectImageFormat(kelas.ttdWaliKelasDataUrl),
+        col3X - 16,
+        sigTop + 6.5,
+        32,
+        16,
+        undefined,
+        'FAST'
+      );
+    } catch {
+      // Abaikan jika gambar TTD wali kelas tidak valid
+    }
+  }
   const wkName = kelas.waliKelas || '........................';
   doc.setFont('helvetica', 'bold');
   doc.text(wkName, col3X, sigTop + 25.5, { align: 'center' });

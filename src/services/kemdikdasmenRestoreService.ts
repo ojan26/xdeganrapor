@@ -232,6 +232,8 @@ const tryDecodeBase64Bytes = (bytes: Uint8Array): Uint8Array | null => {
       (c >= 48 && c <= 57) || // 0-9
       c === 43 || // +
       c === 47 || // /
+      c === 45 || // - (URL-safe)
+      c === 95 || // _ (URL-safe)
       c === 61 || // =
       c === 10 || // \n
       c === 13 || // \r
@@ -239,10 +241,17 @@ const tryDecodeBase64Bytes = (bytes: Uint8Array): Uint8Array | null => {
     if (!isB64) return null;
   }
   try {
-    const text = new TextDecoder('ascii').decode(bytes).replace(/\s+/g, '');
-    if (text.length < 32 || text.length % 4 !== 0) return null;
+    let text = new TextDecoder('ascii')
+      .decode(bytes)
+      .replace(/\s+/g, '')
+      .replace(/-/g, '+')
+      .replace(/_/g, '/');
+    if (text.length < 32) return null;
     // If it already looks like SQL or JSON, don't base64-decode it
-    if (/^(COPY|INSERT|CREATE|SET|--|\{|\[)/i.test(text)) return null;
+    if (/^(COPY|INSERT|CREATE|SET|REPLACE|--|\{|\[)/i.test(text)) return null;
+    const pad = text.length % 4;
+    if (pad === 1) return null;
+    if (pad > 0) text += '='.repeat(4 - pad);
     const bin = atob(text);
     const out = new Uint8Array(bin.length);
     for (let i = 0; i < bin.length; i++) {
@@ -422,6 +431,34 @@ const parseTupleValues = (src: string, startIdx: number): { values: Array<string
 };
 
 const parseSqlDumpIntoTables = (sqlText: string, tables: TableMap) => {
+  // 0) Collect column order from CREATE TABLE statements as fallback for column-less INSERT/COPY
+  const tableColumns = new Map<string, string[]>();
+  const createRegex =
+    /CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?((?:"[^"]+"|`[^`]+`|\[[^\]]+\]|[a-zA-Z0-9_]+)(?:\.(?:"[^"]+"|`[^`]+`|\[[^\]]+\]|[a-zA-Z0-9_]+))?)\s*\(([\s\S]*?)\)\s*;/gi;
+  let createMatch: RegExpExecArray | null;
+  while ((createMatch = createRegex.exec(sqlText)) !== null) {
+    const cleanTbl = stripSchema(createMatch[1]);
+    const body = createMatch[2];
+    const cols: string[] = [];
+    for (const rawLine of body.split(/\r?\n/)) {
+      const line = rawLine.trim().replace(/,$/, '');
+      if (
+        !line ||
+        line.startsWith('--') ||
+        /^(CONSTRAINT|PRIMARY\s+KEY|FOREIGN\s+KEY|UNIQUE|CHECK|KEY|INDEX|EXCLUDE)\b/i.test(line)
+      ) {
+        continue;
+      }
+      const colMatch = line.match(/^("[^"]+"|`[^`]+`|\[[^\]]+\]|[a-zA-Z_][a-zA-Z0-9_]*)\s+/);
+      if (colMatch) {
+        cols.push(colMatch[1].replace(/["`\[\]]/g, '').trim().toLowerCase());
+      }
+    }
+    if (cols.length > 0) {
+      tableColumns.set(cleanTbl, cols);
+    }
+  }
+
   // 1) Parse PostgreSQL COPY ... FROM stdin; ... \.
   const lines = sqlText.split(/\r?\n/);
   let copyTable = '';
@@ -437,8 +474,10 @@ const parseSqlDumpIntoTables = (sqlText: string, tables: TableMap) => {
       }
       const rawFields = line.split('\t');
       const row: SqlRow = {};
-      for (let c = 0; c < copyCols.length; c++) {
-        row[copyCols[c]] = c < rawFields.length ? unescapeCopyField(rawFields[c]) : null;
+      const colCount = copyCols.length > 0 ? copyCols.length : rawFields.length;
+      for (let c = 0; c < colCount; c++) {
+        const colName = copyCols[c] || `col_${c}`;
+        row[colName] = c < rawFields.length ? unescapeCopyField(rawFields[c]) : null;
       }
       addRowToTable(tables, copyTable, row);
       continue;
@@ -447,19 +486,21 @@ const parseSqlDumpIntoTables = (sqlText: string, tables: TableMap) => {
     const trimmed = line.trim();
     if (!trimmed || trimmed.startsWith('--')) continue;
     const copyMatch = trimmed.match(
-      /^COPY\s+((?:"[^"]+"|`[^`]+`|\[[^\]]+\]|[a-zA-Z0-9_]+)(?:\.(?:"[^"]+"|`[^`]+`|\[[^\]]+\]|[a-zA-Z0-9_]+))?)\s*\(([^)]+)\)\s+FROM\s+stdin\s*;/i
+      /^COPY\s+((?:"[^"]+"|`[^`]+`|\[[^\]]+\]|[a-zA-Z0-9_]+)(?:\.(?:"[^"]+"|`[^`]+`|\[[^\]]+\]|[a-zA-Z0-9_]+))?)(?:\s*\(([^)]+)\))?\s+FROM\s+stdin\s*;/i
     );
     if (copyMatch) {
       copyTable = copyMatch[1];
       copyCols = copyMatch[2]
-        .split(',')
-        .map((col) => col.replace(/["`\[\]]/g, '').trim().toLowerCase());
+        ? copyMatch[2]
+            .split(',')
+            .map((col) => col.replace(/["`\[\]]/g, '').trim().toLowerCase())
+        : tableColumns.get(stripSchema(copyTable)) ?? [];
     }
   }
 
-  // 2) Parse INSERT INTO ... VALUES (...), (...);
+  // 2) Parse INSERT [IGNORE | OR REPLACE] INTO / REPLACE INTO ... VALUES (...), (...);
   const insertRegex =
-    /INSERT\s+INTO\s+((?:"[^"]+"|`[^`]+`|\[[^\]]+\]|[a-zA-Z0-9_]+)(?:\.(?:"[^"]+"|`[^`]+`|\[[^\]]+\]|[a-zA-Z0-9_]+))?)\s*(?:\(([^)]+)\))?\s*VALUES\s*/gi;
+    /(?:INSERT(?:\s+(?:IGNORE|OR\s+REPLACE|OR\s+IGNORE))?\s+INTO|REPLACE\s+INTO)\s+((?:"[^"]+"|`[^`]+`|\[[^\]]+\]|[a-zA-Z0-9_]+)(?:\.(?:"[^"]+"|`[^`]+`|\[[^\]]+\]|[a-zA-Z0-9_]+))?)\s*(?:\(([^)]+)\))?\s*VALUES\s*/gi;
 
   let match: RegExpExecArray | null;
   while ((match = insertRegex.exec(sqlText)) !== null) {
@@ -468,7 +509,7 @@ const parseSqlDumpIntoTables = (sqlText: string, tables: TableMap) => {
       ? match[2]
           .split(',')
           .map((c) => c.replace(/["`\[\]]/g, '').trim().toLowerCase())
-      : null;
+      : tableColumns.get(stripSchema(rawTable)) ?? null;
 
     let pos = insertRegex.lastIndex;
     const totalLen = sqlText.length;
@@ -850,6 +891,44 @@ async function parseKemdikdasmenBytes(
     }
   }
 
+  // 6b) Detect SQLite 3 database header
+  if (startsWithBytes(bytes, [0x53, 0x51, 0x4c, 0x69, 0x74, 0x65, 0x20, 0x66, 0x6f, 0x72, 0x6d, 0x61, 0x74])) {
+    return {
+      ok: false,
+      fileName,
+      format: 'encrypted_or_proprietary',
+      formatLabel: `Database Biner SQLite (${extTag || '.db'})`,
+      needsConversion: true,
+      conversionTitle: 'File Backup Berformat Database SQLite',
+      conversionMessage:
+        `File "${fileName}" adalah database biner SQLite yang belum dapat dibaca langsung. Ekspor dulu ke file teks .sql menggunakan perintah berikut (sqlite3), lalu unggah file backup_erapor.sql hasilnya ke sini.`,
+      conversionCommand: `sqlite3 "${fileName}" .dump > backup_erapor.sql`,
+      tables: [],
+      detectedPeriods: [],
+      summary: emptySummary(),
+      warnings: [],
+    };
+  }
+
+  // 6c) Detect OpenSSL salted encrypted header ("Salted__")
+  if (startsWithBytes(bytes, [0x53, 0x61, 0x6c, 0x74, 0x65, 0x64, 0x5f, 0x5f])) {
+    return {
+      ok: false,
+      fileName,
+      format: 'encrypted_or_proprietary',
+      formatLabel: `File Backup Terenkripsi OpenSSL (${extTag || '.enc'})`,
+      needsConversion: true,
+      conversionTitle: `File ${extTag || 'Backup'} Terenkripsi (OpenSSL Salted)`,
+      conversionMessage:
+        `File "${fileName}" dienkripsi oleh aplikasi asal (header OpenSSL Salted__) sehingga tidak bisa dibaca langsung tanpa kunci aplikasinya. Ekspor ulang database langsung dari PostgreSQL server e-Rapor ke format .sql menggunakan perintah berikut, lalu unggah file backup_erapor.sql hasilnya.`,
+      conversionCommand: `pg_dump -U postgres -h localhost -p 5432 --no-owner --no-acl -f "backup_erapor.sql" nama_database_erapor`,
+      tables: [],
+      detectedPeriods: [],
+      summary: emptySummary(),
+      warnings: [],
+    };
+  }
+
   // 7) Binary / Encrypted proprietary .xsp / .xps / .wdp check
   if (isCustomExt && !isMostlyPrintableText(bytes)) {
     const hexHead = toHexPreview(bytes, 8);
@@ -872,11 +951,38 @@ async function parseKemdikdasmenBytes(
 
   // 8) Plain text (.sql / .json / .txt / .dump / text .xsp/.wdp)
   const text = new TextDecoder('utf-8', { fatal: false }).decode(bytes);
-  return parseDecodedText(
+  const parsedText = parseDecodedText(
     fileName,
     text,
     depth > 0 ? 'Diekstrak dari arsip terkompresi' : isCustomExt ? `Dibaca dari ${extTag}` : undefined
   );
+
+  // If custom .xsp/.xps/.wdp contains printable encoded/encrypted text without SQL/JSON tables,
+  // provide an actionable conversion guide instead of a generic empty-table error.
+  if (!parsedText.ok && isCustomExt && !parsedText.needsConversion) {
+    const sample = text.trim().slice(0, 64).replace(/[\r\n\t]+/g, ' ');
+    const looksEncoded =
+      /^[A-Za-z0-9+/=_\-\s]{40,}$/.test(text.trim().slice(0, 512)) ||
+      /("iv"\s*:|"ciphertext"\s*:|"value"\s*:|"mac"\s*:)/i.test(text.slice(0, 1024));
+
+    return {
+      ...parsedText,
+      format: 'encrypted_or_proprietary',
+      formatLabel: looksEncoded
+        ? `File ${extTag} Terenkripsi / Tersandi`
+        : `Format ${extTag} Khusus (Bukan SQL/JSON Polos)`,
+      needsConversion: true,
+      conversionTitle: looksEncoded
+        ? `File ${extTag} Berisi Data Tersandi / Terenkripsi`
+        : `Struktur File ${extTag} Tidak Berisi SQL / JSON Terbuka`,
+      conversionMessage: looksEncoded
+        ? `File "${fileName}" berisi teks tersandi/terenkripsi (contoh awal: "${sample.slice(0, 32)}…") yang dikunci oleh aplikasi asal sehingga tidak dapat diekstrak langsung di browser. Silakan ekspor database langsung dari PostgreSQL server e-Rapor ke file .sql dengan perintah pg_dump di bawah, lalu unggah file backup_erapor.sql hasilnya.`
+        : `Tidak ditemukan perintah SQL (COPY/INSERT INTO) maupun objek tabel JSON di dalam "${fileName}" (cuplikan awal: "${sample.slice(0, 40)}…"). Gunakan file dump teks .sql dari menu ekspor PostgreSQL/phpPgAdmin atau perintah pg_dump di PC server e-Rapor:`,
+      conversionCommand: `pg_dump -U postgres -h localhost -p 5432 --no-owner --no-acl -f "backup_erapor.sql" nama_database_erapor`,
+    };
+  }
+
+  return parsedText;
 }
 
 export async function parseKemdikdasmenBackupFile(file: File): Promise<KemdikdasmenParseResult> {

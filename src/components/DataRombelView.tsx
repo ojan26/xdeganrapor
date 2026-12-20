@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
   AlertCircle,
+  ArrowRightCircle,
   CheckCircle2,
   Layers,
   Pencil,
@@ -8,34 +9,44 @@ import {
   Save,
   Search,
   Trash2,
+  Upload,
   UserMinus,
   UserPlus,
   Users,
   X,
 } from 'lucide-react';
-import type { Kelas, SekolahInfo, Siswa } from '../types/erapor';
-import { getFaseByTingkat } from '../utils/gradeHelpers';
+import type { CatatanSiswa, Kelas, SekolahInfo, Siswa } from '../types/erapor';
+import { readSignatureImageAsDataUrl } from '../utils/catatanHelpers';
+import { buildCatatanId, getFaseByTingkat } from '../utils/gradeHelpers';
 
 interface DataRombelViewProps {
   sekolah: SekolahInfo;
   kelasList: Kelas[];
   siswaList: Siswa[];
+  catatanList?: CatatanSiswa[];
   selectedKelasId: string;
   onSelectKelas: (id: string) => void;
   onSaveKelasList: (next: Kelas[]) => void;
   onSaveSiswaList: (next: Siswa[]) => void;
   onSaveKelasAndSiswa: (nextKelas: Kelas[], nextSiswa: Siswa[]) => void;
+  onSavePromotionData?: (
+    nextKelas: Kelas[],
+    nextSiswa: Siswa[],
+    nextCatatan: CatatanSiswa[]
+  ) => void;
 }
 
 export function DataRombelView({
   sekolah,
   kelasList,
   siswaList,
+  catatanList = [],
   selectedKelasId,
   onSelectKelas,
   onSaveKelasList,
   onSaveSiswaList,
   onSaveKelasAndSiswa,
+  onSavePromotionData,
 }: DataRombelViewProps) {
   const [searchRombel, setSearchRombel] = useState('');
   const [searchMember, setSearchMember] = useState('');
@@ -82,6 +93,11 @@ export function DataRombelView({
   const [qsJk, setQsJk] = useState<'L' | 'P'>('L');
   const [qsNis, setQsNis] = useState('');
   const [qsNisn, setQsNisn] = useState('');
+
+  // Naik Kelas Otomatis modal wizard
+  const [showPromoteModal, setShowPromoteModal] = useState(false);
+  const [promoteTargets, setPromoteTargets] = useState<Record<string, string>>({});
+  const [updateCatatanStatus, setUpdateCatatanStatus] = useState(true);
 
   const flashNotice = (text: string, type: 'ok' | 'err' = 'ok') => {
     setNotice({ type, text });
@@ -390,6 +406,150 @@ export function DataRombelView({
     flashNotice(`Siswa baru "${newStudent.nama}" ditambahkan ke ${activeKelas.nama}.`);
   };
 
+  const handleUploadWaliSignature = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || !activeKelas) return;
+    try {
+      const dataUrl = await readSignatureImageAsDataUrl(file, 520, 320);
+      const next = kelasList.map((k) =>
+        k.id === activeKelas.id ? { ...k, ttdWaliKelasDataUrl: dataUrl } : k
+      );
+      onSaveKelasList(next);
+      flashNotice(`Tanda tangan wali kelas ${activeKelas.nama} berhasil disimpan.`);
+    } catch (err) {
+      flashNotice(err instanceof Error ? err.message : 'Gagal membaca file gambar.', 'err');
+    }
+  };
+
+  const handleRemoveWaliSignature = () => {
+    if (!activeKelas) return;
+    const next = kelasList.map((k) =>
+      k.id === activeKelas.id ? { ...k, ttdWaliKelasDataUrl: undefined } : k
+    );
+    onSaveKelasList(next);
+    flashNotice(`Tanda tangan wali kelas ${activeKelas.nama} dihapus.`);
+  };
+
+  const sortedKelasForPromo = useMemo(
+    () => [...kelasList].sort((a, b) => a.tingkat - b.tingkat || a.nama.localeCompare(b.nama, 'id')),
+    [kelasList]
+  );
+
+  const openPromoteModal = () => {
+    const defaults: Record<string, string> = {};
+    for (const k of sortedKelasForPromo) {
+      if (k.tingkat >= 6) {
+        defaults[k.id] = '__LULUS__';
+      } else {
+        const nextTingkat = k.tingkat + 1;
+        const candidate = sortedKelasForPromo.find((target) => target.tingkat === nextTingkat);
+        defaults[k.id] = candidate ? candidate.id : `__CREATE_${nextTingkat}__`;
+      }
+    }
+    setPromoteTargets(defaults);
+    setUpdateCatatanStatus(true);
+    setShowPromoteModal(true);
+  };
+
+  const handleConfirmPromote = () => {
+    const roman = ['', 'I', 'II', 'III', 'IV', 'V', 'VI'];
+    const nextKelas = [...kelasList];
+    const createdByTingkat = new Map<number, string>();
+    const targetIdMap = new Map<string, string>();
+    const studentStatusMap = new Map<string, 'Naik Kelas' | 'Lulus'>();
+
+    for (const src of sortedKelasForPromo) {
+      const choice = promoteTargets[src.id] ?? '__SKIP__';
+      if (choice === '__SKIP__') continue;
+
+      if (choice === '__LULUS__') {
+        targetIdMap.set(src.id, '__LULUS__');
+      } else if (choice.startsWith('__CREATE_')) {
+        const t = Number(choice.replace('__CREATE_', '').replace('__', '')) || Math.min(6, src.tingkat + 1);
+        let newId = createdByTingkat.get(t);
+        if (!newId) {
+          newId = `kls-auto-${t}-${Date.now()}`;
+          nextKelas.push({
+            id: newId,
+            nama: `Kelas ${roman[t] || t}-A`,
+            tingkat: t,
+            fase: getFaseByTingkat(t),
+            waliKelas: '-',
+            nipWaliKelas: '',
+          });
+          createdByTingkat.set(t, newId);
+        }
+        targetIdMap.set(src.id, newId);
+      } else {
+        targetIdMap.set(src.id, choice);
+      }
+    }
+
+    let promotedCount = 0;
+    let graduatedCount = 0;
+    const nextSiswa = siswaList.map((s) => {
+      const mapped = targetIdMap.get(s.kelasId);
+      if (!mapped) return s;
+      if (mapped === '__LULUS__') {
+        graduatedCount++;
+        studentStatusMap.set(s.id, 'Lulus');
+        return s;
+      }
+      if (mapped !== s.kelasId) {
+        promotedCount++;
+        studentStatusMap.set(s.id, 'Naik Kelas');
+        return { ...s, kelasId: mapped };
+      }
+      return s;
+    });
+
+    const nextCatatanMap = new Map(catatanList.map((c) => [c.id, c]));
+    if (updateCatatanStatus && studentStatusMap.size > 0) {
+      const now = new Date().toISOString();
+      studentStatusMap.forEach((status, siswaId) => {
+        const id = buildCatatanId(sekolah.tahunAjaran, sekolah.semester, siswaId);
+        const existing = nextCatatanMap.get(id);
+        if (existing) {
+          nextCatatanMap.set(id, { ...existing, statusNaikKelas: status, updatedAt: now });
+        } else {
+          nextCatatanMap.set(id, {
+            id,
+            siswaId,
+            tahunAjaran: sekolah.tahunAjaran,
+            semester: sekolah.semester,
+            sakit: 0,
+            izin: 0,
+            tanpaKeterangan: 0,
+            ekskul: [],
+            kokurikuler: '',
+            catatanWaliKelas: '',
+            tanggapanOrangTua: '',
+            statusNaikKelas: status,
+            updatedAt: now,
+          });
+        }
+      });
+    }
+
+    const sortedNextKelas = nextKelas.sort(
+      (a, b) => a.tingkat - b.tingkat || a.nama.localeCompare(b.nama, 'id')
+    );
+
+    if (onSavePromotionData) {
+      onSavePromotionData(sortedNextKelas, nextSiswa, Array.from(nextCatatanMap.values()));
+    } else {
+      onSaveKelasAndSiswa(sortedNextKelas, nextSiswa);
+    }
+
+    setShowPromoteModal(false);
+    const createdText =
+      createdByTingkat.size > 0 ? ` (${createdByTingkat.size} rombel baru dibuat otomatis)` : '';
+    flashNotice(
+      `Kenaikan kelas selesai: ${promotedCount} siswa dipindahkan naik kelas, ${graduatedCount} siswa kelas 6 ditandai Lulus${createdText}.`
+    );
+  };
+
   return (
     <div className="space-y-5">
       {/* Header & KPI Card */}
@@ -404,6 +564,15 @@ export function DataRombelView({
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={openPromoteModal}
+              disabled={kelasList.length === 0}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2 text-xs font-semibold text-emerald-800 hover:bg-emerald-100 disabled:opacity-50 whitespace-nowrap"
+            >
+              <ArrowRightCircle className="h-3.5 w-3.5" />
+              Naik Kelas Otomatis
+            </button>
             <button
               type="button"
               onClick={handleCreatePaket1To6}
@@ -853,6 +1022,51 @@ export function DataRombelView({
                         className="w-full rounded-xl border border-slate-300 px-3 py-2 font-mono text-xs text-slate-800 focus:border-[#0f4494] focus:outline-none"
                       />
                     </div>
+
+                    {/* TTD Digital Wali Kelas */}
+                    <div className="sm:col-span-2 rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 flex flex-col gap-3 sm:flex-row sm:items-center">
+                      <div className="flex h-16 w-32 shrink-0 items-center justify-center rounded-lg border border-dashed border-slate-300 bg-white overflow-hidden p-1">
+                        {activeKelas.ttdWaliKelasDataUrl ? (
+                          <img
+                            src={activeKelas.ttdWaliKelasDataUrl}
+                            alt={`TTD Wali Kelas ${activeKelas.nama}`}
+                            className="max-h-full max-w-full object-contain"
+                          />
+                        ) : (
+                          <span className="text-[10px] text-slate-400 text-center">Belum ada TTD</span>
+                        )}
+                      </div>
+                      <div className="min-w-0 flex-1 space-y-1.5">
+                        <p className="text-xs font-semibold text-slate-800">
+                          Tanda Tangan Digital Wali Kelas {activeKelas.nama} (Opsional)
+                        </p>
+                        <p className="text-[11px] text-slate-500">
+                          Gunakan gambar PNG transparan. Otomatis tampil saat mencetak rapor jika opsi TTD digital diaktifkan.
+                        </p>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50 px-3 py-1 text-[11px] font-semibold text-[#0f4494] hover:bg-blue-100">
+                            <Upload className="h-3 w-3" />
+                            Unggah TTD (PNG)
+                            <input
+                              type="file"
+                              accept="image/png,image/jpeg,image/webp"
+                              onChange={handleUploadWaliSignature}
+                              className="hidden"
+                            />
+                          </label>
+                          {activeKelas.ttdWaliKelasDataUrl && (
+                            <button
+                              type="button"
+                              onClick={handleRemoveWaliSignature}
+                              className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1 text-[11px] font-medium text-rose-700 hover:bg-rose-100"
+                            >
+                              <Trash2 className="h-3 w-3" />
+                              Hapus
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    </div>
                   </div>
 
                   <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-4">
@@ -1248,6 +1462,134 @@ export function DataRombelView({
               </button>
             </div>
           </form>
+        </div>
+      )}
+
+      {/* Modal: Naik Kelas Otomatis Wizard */}
+      {showPromoteModal && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4 backdrop-blur-[1px]"
+          onClick={() => setShowPromoteModal(false)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="flex max-h-[88vh] w-full max-w-2xl flex-col rounded-2xl border border-slate-200 bg-white shadow-xl"
+          >
+            <div className="flex items-center justify-between border-b border-slate-100 px-6 py-4">
+              <div>
+                <h2 className="text-base font-bold text-slate-900">
+                  Naik Kelas Otomatis (Tahun Ajaran Baru)
+                </h2>
+                <p className="mt-0.5 text-xs text-slate-500">
+                  Pindahkan rombongan belajar sekaligus satu klik. Kelas 6 otomatis dapat ditandai <strong>Lulus</strong>.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowPromoteModal(false)}
+                className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto px-6 py-4 space-y-4">
+              <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-2.5 text-[11.5px] text-amber-900">
+                Disarankan melakukan <strong>Backup PC (.json)</strong> terlebih dahulu sebelum menjalankan kenaikan kelas massal agar arsip semester sebelumnya aman.
+              </div>
+
+              <div className="overflow-x-auto rounded-xl border border-slate-200">
+                <table className="w-full text-left text-xs">
+                  <thead className="border-b border-slate-200 bg-slate-50 font-semibold text-slate-600">
+                    <tr>
+                      <th className="px-3.5 py-2.5">Rombel Asal</th>
+                      <th className="px-3 py-2.5 text-center whitespace-nowrap">Jumlah Siswa</th>
+                      <th className="px-3.5 py-2.5">Tujuan Kenaikan</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {sortedKelasForPromo.map((k) => {
+                      const count = siswaList.filter((s) => s.kelasId === k.id).length;
+                      const nextTingkat = Math.min(6, k.tingkat + 1);
+                      return (
+                        <tr key={k.id}>
+                          <td className="px-3.5 py-2.5">
+                            <p className="font-semibold text-slate-900">{k.nama}</p>
+                            <p className="text-[10.5px] text-slate-500">
+                              Tingkat {k.tingkat} · Fase {k.fase}
+                            </p>
+                          </td>
+                          <td className="px-3 py-2.5 text-center font-semibold text-slate-700 tabular-nums">
+                            {count} siswa
+                          </td>
+                          <td className="px-3.5 py-2.5">
+                            <select
+                              value={promoteTargets[k.id] ?? '__SKIP__'}
+                              onChange={(e) =>
+                                setPromoteTargets((prev) => ({
+                                  ...prev,
+                                  [k.id]: e.target.value,
+                                }))
+                              }
+                              className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900 focus:border-[#0f4494] focus:outline-none"
+                            >
+                              {k.tingkat >= 6 && (
+                                <option value="__LULUS__">Tandai Lulus (Tetap di arsip {k.nama})</option>
+                              )}
+                              {k.tingkat < 6 && (
+                                <option value={`__CREATE_${nextTingkat}__`}>
+                                  Buat rombel baru Kelas {nextTingkat} otomatis
+                                </option>
+                              )}
+                              {sortedKelasForPromo
+                                .filter((target) => target.id !== k.id)
+                                .map((target) => (
+                                  <option key={target.id} value={target.id}>
+                                    Naik ke {target.nama} (Tingkat {target.tingkat})
+                                  </option>
+                                ))}
+                              <option value="__SKIP__">Lewati / Jangan pindahkan</option>
+                            </select>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+
+              <label className="inline-flex items-start gap-2 text-xs text-slate-700 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={updateCatatanStatus}
+                  onChange={(e) => setUpdateCatatanStatus(e.target.checked)}
+                  className="mt-0.5 h-4 w-4 rounded border-slate-300 accent-[#0f4494]"
+                />
+                <span>
+                  Perbarui juga status <strong>Naik Kelas / Lulus</strong> pada catatan rapor semester{' '}
+                  <strong>{sekolah.semester} {sekolah.tahunAjaran}</strong>.
+                </span>
+              </label>
+            </div>
+
+            <div className="flex justify-end gap-2 border-t border-slate-100 px-6 py-4">
+              <button
+                type="button"
+                onClick={() => setShowPromoteModal(false)}
+                className="rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmPromote}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-700 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-800"
+              >
+                <ArrowRightCircle className="h-4 w-4" />
+                Proses Kenaikan Kelas
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </div>

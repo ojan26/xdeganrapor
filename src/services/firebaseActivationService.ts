@@ -1,17 +1,27 @@
 import { get, ref, remove, set, update } from 'firebase/database';
 import { getActivationRtdb, USER_FIREBASE_CONFIG } from '../config/firebaseConfig';
 
-const LICENSES_ROOT = 'erapor_aktivasi/licenses';
+const LICENSES_ROOT = 'erapor_aktivasi/devices';
+const DEVICE_ID_REGEX = /^DEV-[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}$/;
+const CODE_REGEX = /^XDGN-[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}$/;
 
 export interface FirebaseLicenseRecord {
-  npsn: string;
+  deviceId: string;
   code: string;
+  npsn?: string;
   namaSekolah: string;
   catatan: string;
   active: boolean;
   createdAt: string;
   activatedAt?: string;
   activatedCount?: number;
+}
+
+export function normalizeDeviceId(raw: string): string {
+  return String(raw ?? '')
+    .trim()
+    .toUpperCase()
+    .replace(/[^A-Z0-9-]/g, '');
 }
 
 function normalizeNpsn(raw: string): string {
@@ -46,12 +56,12 @@ function parseErrorMessage(err: unknown, fallback: string): string {
 export const RECOMMENDED_RTDB_RULES = `{
   "rules": {
     "erapor_aktivasi": {
-      "licenses": {
+      "devices": {
         ".read": true,
-        "$npsn": {
+        "$deviceId": {
           ".read": true,
           ".write": true,
-          ".validate": "newData.hasChildren(['npsn', 'code', 'active'])"
+          ".validate": "newData.hasChildren(['deviceId', 'code', 'active'])"
         }
       }
     }
@@ -61,12 +71,12 @@ export const RECOMMENDED_RTDB_RULES = `{
 export const HARDENED_RTDB_RULES = `{
   "rules": {
     "erapor_aktivasi": {
-      "licenses": {
+      "devices": {
         ".read": "auth != null && auth.token.email == 'fazan.syl@gmail.com'",
-        "$npsn": {
+        "$deviceId": {
           ".read": true,
           ".write": "auth != null && auth.token.email == 'fazan.syl@gmail.com'",
-          ".validate": "newData.hasChildren(['npsn', 'code', 'active'])"
+          ".validate": "newData.hasChildren(['deviceId', 'code', 'active'])"
         }
       }
     }
@@ -99,29 +109,29 @@ export async function testFirebaseRtdbConnection(): Promise<{
 }
 
 export async function verifyLicenseInFirebaseRtdb(
-  npsnRaw: string,
+  deviceIdRaw: string,
   codeRaw: string
 ): Promise<{
   ok: boolean;
   valid: boolean;
-  npsn?: string;
+  deviceId?: string;
   verifiedAt?: string;
   message?: string;
   error?: string;
   offline?: boolean;
   permissionDenied?: boolean;
 }> {
-  const npsn = normalizeNpsn(npsnRaw);
+  const deviceId = normalizeDeviceId(deviceIdRaw);
   const code = normalizeCode(codeRaw);
 
-  if (!/^\d{5,12}$/.test(npsn)) {
+  if (!DEVICE_ID_REGEX.test(deviceId)) {
     return {
       ok: false,
       valid: false,
-      error: 'NPSN sekolah tidak valid. Pastikan NPSN terdiri dari 5–12 digit angka di menu Profile.',
+      error: 'ID Perangkat tidak valid. Gunakan format DEV-XXXX-XXXX-XXXX.',
     };
   }
-  if (!/^XDGN-[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(code)) {
+  if (!CODE_REGEX.test(code)) {
     return {
       ok: false,
       valid: false,
@@ -131,12 +141,12 @@ export async function verifyLicenseInFirebaseRtdb(
 
   try {
     const db = getActivationRtdb();
-    const snapshot = await get(ref(db, `${LICENSES_ROOT}/${npsn}`));
+    const snapshot = await get(ref(db, `${LICENSES_ROOT}/${deviceId}`));
     if (!snapshot.exists()) {
       return {
         ok: false,
         valid: false,
-        error: `NPSN ${npsn} belum terdaftar di database aktivasi Firebase. Hubungi admin untuk mendapatkan kode.`,
+        error: `ID Perangkat ${deviceId} belum terdaftar di database aktivasi Firebase. Hubungi admin untuk mendapatkan kode perangkat ini.`,
       };
     }
 
@@ -145,7 +155,7 @@ export async function verifyLicenseInFirebaseRtdb(
       return {
         ok: false,
         valid: false,
-        error: `Lisensi untuk NPSN ${npsn} sedang dinonaktifkan oleh admin.`,
+        error: `Lisensi untuk perangkat ${deviceId} sedang dinonaktifkan oleh admin.`,
       };
     }
 
@@ -154,7 +164,7 @@ export async function verifyLicenseInFirebaseRtdb(
       return {
         ok: false,
         valid: false,
-        error: `Kode aktivasi tidak cocok dengan NPSN ${npsn}. Periksa kembali kode atau hubungi admin.`,
+        error: `Kode aktivasi tidak cocok dengan perangkat ${deviceId}. Periksa kembali kode atau hubungi admin.`,
       };
     }
 
@@ -165,20 +175,20 @@ export async function verifyLicenseInFirebaseRtdb(
         typeof record.activatedCount === 'number' && Number.isFinite(record.activatedCount)
           ? record.activatedCount + 1
           : 1;
-      await update(ref(db, `${LICENSES_ROOT}/${npsn}`), {
+      await update(ref(db, `${LICENSES_ROOT}/${deviceId}`), {
         activatedAt: verifiedAt,
         activatedCount: nextCount,
       });
     } catch {
-      // Ignore if client only has read permission on $npsn
+      // Ignore if client only has read permission on $deviceId
     }
 
     return {
       ok: true,
       valid: true,
-      npsn,
+      deviceId,
       verifiedAt,
-      message: `Aktivasi berhasil terverifikasi online via Firebase untuk NPSN ${npsn}.`,
+      message: `Aktivasi berhasil terverifikasi online via Firebase untuk perangkat ${deviceId}.`,
     };
   } catch (err) {
     if (isPermissionDeniedError(err)) {
@@ -187,7 +197,7 @@ export async function verifyLicenseInFirebaseRtdb(
         valid: false,
         permissionDenied: true,
         error:
-          'Akses verifikasi ditolak oleh Firebase Rules (PERMISSION_DENIED). Pastikan admin sudah mengatur Rules pada path erapor_aktivasi/licenses.',
+          'Akses verifikasi ditolak oleh Firebase Rules (PERMISSION_DENIED). Pastikan admin sudah mengatur Rules pada path erapor_aktivasi/devices.',
       };
     }
     return {
@@ -205,15 +215,17 @@ export async function verifyLicenseInFirebaseRtdb(
 export async function saveLicenseToFirebaseRtdb(
   record: Omit<FirebaseLicenseRecord, 'active'> & { active?: boolean }
 ): Promise<{ ok: boolean; error?: string; permissionDenied?: boolean }> {
-  const npsn = normalizeNpsn(record.npsn);
-  if (!/^\d{5,12}$/.test(npsn)) {
-    return { ok: false, error: 'NPSN tidak valid.' };
+  const deviceId = normalizeDeviceId(record.deviceId);
+  if (!DEVICE_ID_REGEX.test(deviceId)) {
+    return { ok: false, error: 'ID Perangkat tidak valid. Gunakan format DEV-XXXX-XXXX-XXXX.' };
   }
+  const cleanNpsn = normalizeNpsn(record.npsn || '');
   try {
     const db = getActivationRtdb();
-    await set(ref(db, `${LICENSES_ROOT}/${npsn}`), {
-      npsn,
+    await set(ref(db, `${LICENSES_ROOT}/${deviceId}`), {
+      deviceId,
       code: normalizeCode(record.code),
+      ...(cleanNpsn ? { npsn: cleanNpsn } : {}),
       namaSekolah: String(record.namaSekolah ?? '').trim().slice(0, 120),
       catatan: String(record.catatan ?? '').trim().slice(0, 200),
       active: record.active !== false,
@@ -226,48 +238,48 @@ export async function saveLicenseToFirebaseRtdb(
     return {
       ok: false,
       permissionDenied: isPermissionDeniedError(err),
-      error: parseErrorMessage(err, 'Gagal menyimpan kode ke Firebase Realtime Database'),
+      error: parseErrorMessage(err, 'Gagal menyimpan kode perangkat ke Firebase Realtime Database'),
     };
   }
 }
 
 export async function toggleLicenseActiveInFirebaseRtdb(
-  npsnRaw: string,
+  deviceIdRaw: string,
   active: boolean
 ): Promise<{ ok: boolean; error?: string; permissionDenied?: boolean }> {
-  const npsn = normalizeNpsn(npsnRaw);
-  if (!/^\d{5,12}$/.test(npsn)) {
-    return { ok: false, error: 'NPSN tidak valid.' };
+  const deviceId = normalizeDeviceId(deviceIdRaw);
+  if (!DEVICE_ID_REGEX.test(deviceId)) {
+    return { ok: false, error: 'ID Perangkat tidak valid.' };
   }
   try {
     const db = getActivationRtdb();
-    await update(ref(db, `${LICENSES_ROOT}/${npsn}`), { active });
+    await update(ref(db, `${LICENSES_ROOT}/${deviceId}`), { active });
     return { ok: true };
   } catch (err) {
     return {
       ok: false,
       permissionDenied: isPermissionDeniedError(err),
-      error: parseErrorMessage(err, 'Gagal mengubah status lisensi di Firebase'),
+      error: parseErrorMessage(err, 'Gagal mengubah status lisensi perangkat di Firebase'),
     };
   }
 }
 
 export async function deleteLicenseFromFirebaseRtdb(
-  npsnRaw: string
+  deviceIdRaw: string
 ): Promise<{ ok: boolean; error?: string; permissionDenied?: boolean }> {
-  const npsn = normalizeNpsn(npsnRaw);
-  if (!/^\d{5,12}$/.test(npsn)) {
-    return { ok: false, error: 'NPSN tidak valid.' };
+  const deviceId = normalizeDeviceId(deviceIdRaw);
+  if (!DEVICE_ID_REGEX.test(deviceId)) {
+    return { ok: false, error: 'ID Perangkat tidak valid.' };
   }
   try {
     const db = getActivationRtdb();
-    await remove(ref(db, `${LICENSES_ROOT}/${npsn}`));
+    await remove(ref(db, `${LICENSES_ROOT}/${deviceId}`));
     return { ok: true };
   } catch (err) {
     return {
       ok: false,
       permissionDenied: isPermissionDeniedError(err),
-      error: parseErrorMessage(err, 'Gagal menghapus lisensi dari Firebase'),
+      error: parseErrorMessage(err, 'Gagal menghapus lisensi perangkat dari Firebase'),
     };
   }
 }
@@ -286,10 +298,11 @@ export async function fetchAllLicensesFromFirebaseRtdb(): Promise<{
     }
     const raw = snap.val() as Record<string, Partial<FirebaseLicenseRecord>>;
     const records: FirebaseLicenseRecord[] = Object.entries(raw)
-      .filter(([key, val]) => /^\d{5,12}$/.test(key) && val && typeof val === 'object')
+      .filter(([key, val]) => DEVICE_ID_REGEX.test(normalizeDeviceId(key)) && val && typeof val === 'object')
       .map(([key, val]) => ({
-        npsn: normalizeNpsn(val.npsn || key),
+        deviceId: normalizeDeviceId(val.deviceId || key),
         code: normalizeCode(String(val.code || '')),
+        npsn: val.npsn ? normalizeNpsn(String(val.npsn)) : undefined,
         namaSekolah: String(val.namaSekolah || ''),
         catatan: String(val.catatan || ''),
         active: val.active !== false,
@@ -305,7 +318,7 @@ export async function fetchAllLicensesFromFirebaseRtdb(): Promise<{
       ok: false,
       records: [],
       permissionDenied: isPermissionDeniedError(err),
-      error: parseErrorMessage(err, 'Gagal memuat daftar lisensi dari Firebase'),
+      error: parseErrorMessage(err, 'Gagal memuat daftar lisensi perangkat dari Firebase'),
     };
   }
 }

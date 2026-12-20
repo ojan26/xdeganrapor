@@ -28,7 +28,8 @@ async function startServer() {
 
   interface ActivationIssuedRecord {
     id: string;
-    npsn: string;
+    deviceId: string;
+    npsn?: string;
     namaSekolah: string;
     catatan: string;
     code: string;
@@ -91,8 +92,15 @@ async function startServer() {
     return String(raw ?? '').replace(/\D/g, '').trim();
   }
 
-  function isValidNpsn(npsn: string): boolean {
-    return /^\d{5,12}$/.test(npsn);
+  function normalizeDeviceId(raw: unknown): string {
+    return String(raw ?? '')
+      .trim()
+      .toUpperCase()
+      .replace(/[^A-Z0-9-]/g, '');
+  }
+
+  function isValidDeviceId(deviceId: string): boolean {
+    return /^DEV-[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(deviceId);
   }
 
   function normalizeActivationCode(raw: unknown): string {
@@ -102,9 +110,9 @@ async function startServer() {
       .replace(/[^A-Z0-9-]/g, '');
   }
 
-  function generateCodeForNpsn(npsn: string): string {
+  function generateCodeForDevice(deviceId: string): string {
     const secret = getActivationSigningSecret();
-    const digest = crypto.createHmac('sha256', secret).update(`XDGN-V1:${npsn}`).digest();
+    const digest = crypto.createHmac('sha256', secret).update(`XDGN-DEV-V1:${deviceId}`).digest();
     const chars: string[] = [];
     for (let i = 0; i < 12; i++) {
       chars.push(CODE_ALPHABET[digest[i] % CODE_ALPHABET.length]);
@@ -199,7 +207,12 @@ async function startServer() {
     return token;
   }
 
-  // Public: verify an activation code against an NPSN online
+  // Browser web server leaves Device ID generation to each browser client
+  app.get('/api/device/id', (_req, res) => {
+    res.json({ ok: true, source: 'browser', deviceId: null });
+  });
+
+  // Public: verify an activation code against a Device ID online
   app.post('/api/activation/verify', (req, res) => {
     const ipKey = `verify:${getClientIpKey(req)}`;
     if (!checkRateLimit(ipKey, 30, 5 * 60 * 1000)) {
@@ -211,14 +224,14 @@ async function startServer() {
       return;
     }
 
-    const npsn = normalizeNpsn((req.body as { npsn?: unknown })?.npsn);
+    const deviceId = normalizeDeviceId((req.body as { deviceId?: unknown })?.deviceId);
     const code = normalizeActivationCode((req.body as { code?: unknown })?.code);
 
-    if (!isValidNpsn(npsn)) {
+    if (!isValidDeviceId(deviceId)) {
       res.status(400).json({
         ok: false,
         valid: false,
-        error: 'NPSN sekolah tidak valid. Pastikan NPSN terdiri dari 8 digit angka di menu Profile.',
+        error: 'ID Perangkat tidak valid. Gunakan format DEV-XXXX-XXXX-XXXX.',
       });
       return;
     }
@@ -231,13 +244,13 @@ async function startServer() {
       return;
     }
 
-    const expected = generateCodeForNpsn(npsn);
+    const expected = generateCodeForDevice(deviceId);
     const valid = safeStringEquals(code, expected);
     if (!valid) {
       res.status(403).json({
         ok: false,
         valid: false,
-        error: `Kode aktivasi tidak cocok dengan NPSN ${npsn}. Periksa kembali kode atau hubungi admin.`,
+        error: `Kode aktivasi tidak cocok dengan perangkat ${deviceId}. Periksa kembali kode atau hubungi admin.`,
       });
       return;
     }
@@ -246,9 +259,9 @@ async function startServer() {
     res.json({
       ok: true,
       valid: true,
-      npsn,
+      deviceId,
       verifiedAt: new Date().toISOString(),
-      message: `Aktivasi berhasil untuk NPSN ${npsn}. Bank TP & Bank Kokurikuler kini terbuka.`,
+      message: `Aktivasi berhasil untuk perangkat ${deviceId}. Bank TP & Bank Kokurikuler kini terbuka.`,
     });
   });
 
@@ -352,39 +365,41 @@ async function startServer() {
     res.json({ ok: true });
   });
 
-  // Admin: generate deterministic NPSN activation code & append to history
+  // Admin: generate deterministic per-device activation code & append to history
   app.post('/api/activation/admin/generate', (req, res) => {
     if (!requireAdminSession(req, res)) return;
 
     const body = (req.body || {}) as {
+      deviceId?: unknown;
       npsn?: unknown;
       namaSekolah?: unknown;
       catatan?: unknown;
     };
+    const deviceId = normalizeDeviceId(body.deviceId);
     const npsn = normalizeNpsn(body.npsn);
     const namaSekolah = String(body.namaSekolah ?? '').trim().slice(0, 120);
     const catatan = String(body.catatan ?? '').trim().slice(0, 200);
 
-    if (!isValidNpsn(npsn)) {
+    if (!isValidDeviceId(deviceId)) {
       res.status(400).json({
         ok: false,
-        error: 'NPSN target tidak valid. Masukkan 5–12 digit angka (standar 8 digit).',
+        error: 'ID Perangkat target tidak valid. Gunakan format DEV-XXXX-XXXX-XXXX.',
       });
       return;
     }
 
-    const code = generateCodeForNpsn(npsn);
+    const code = generateCodeForDevice(deviceId);
     const state = loadActivationState();
     const record: ActivationIssuedRecord = {
       id: `act-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`,
-      npsn,
+      deviceId,
+      ...(npsn ? { npsn } : {}),
       namaSekolah,
       catatan,
       code,
       createdAt: new Date().toISOString(),
     };
 
-    // Keep latest entry per NPSN at the top while preserving history
     state.history = [record, ...state.history].slice(0, 500);
     saveActivationState(state);
 
@@ -395,7 +410,10 @@ async function startServer() {
   app.get('/api/activation/admin/history', (req, res) => {
     if (!requireAdminSession(req, res)) return;
     const state = loadActivationState();
-    res.json({ ok: true, history: state.history });
+    const deviceHistory = state.history.filter(
+      (item) => item && typeof item.deviceId === 'string' && isValidDeviceId(item.deviceId)
+    );
+    res.json({ ok: true, history: deviceHistory });
   });
 
   // Admin: delete single history entry (does not revoke deterministic HMAC code)

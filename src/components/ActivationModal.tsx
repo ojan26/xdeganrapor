@@ -6,6 +6,7 @@ import {
   Copy,
   Heart,
   KeyRound,
+  Laptop,
   Loader2,
   Lock,
   MessageCircle,
@@ -13,7 +14,10 @@ import {
   X,
 } from 'lucide-react';
 import {
+  OWNER_GENERATOR_NPSN,
+  isValidDeviceIdClient,
   normalizeCodeClient,
+  normalizeDeviceIdClient,
   normalizeNpsnClient,
   verifyActivationOnline,
 } from '../services/activationService';
@@ -22,50 +26,53 @@ import { buildWhatsAppUrl } from './WhatsAppChatButton';
 interface ActivationModalProps {
   open: boolean;
   onClose: () => void;
+  deviceId: string;
   namaSekolah: string;
   npsn: string;
   isActivated: boolean;
+  isOwnerFullAccess?: boolean;
   activatedCode?: string;
-  onActivated: (npsn: string, code: string) => void;
-  onGoToProfile: () => void;
+  onActivated: (deviceId: string, code: string) => void;
   onOpenDonasi?: () => void;
 }
 
 export function ActivationModal({
   open,
   onClose,
+  deviceId,
   namaSekolah,
   npsn,
   isActivated,
+  isOwnerFullAccess = false,
   activatedCode,
   onActivated,
-  onGoToProfile,
   onOpenDonasi,
 }: ActivationModalProps) {
+  const cleanDeviceId = normalizeDeviceIdClient(deviceId);
+  const hasValidDeviceId = isValidDeviceIdClient(cleanDeviceId);
   const cleanNpsn = normalizeNpsnClient(npsn);
-  const hasValidNpsn = /^\d{5,12}$/.test(cleanNpsn);
 
   const [codeInput, setCodeInput] = useState('');
   const [loading, setLoading] = useState(false);
-  const [copiedNpsn, setCopiedNpsn] = useState(false);
+  const [copiedId, setCopiedId] = useState(false);
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
   useEffect(() => {
     if (open) {
       setCodeInput(isActivated && activatedCode ? activatedCode : '');
       setFeedback(null);
-      setCopiedNpsn(false);
+      setCopiedId(false);
     }
   }, [open, isActivated, activatedCode]);
 
   if (!open) return null;
 
-  const handleCopyNpsn = async () => {
-    if (!cleanNpsn) return;
+  const handleCopyDeviceId = async () => {
+    if (!cleanDeviceId) return;
     try {
-      await navigator.clipboard.writeText(cleanNpsn);
-      setCopiedNpsn(true);
-      window.setTimeout(() => setCopiedNpsn(false), 1800);
+      await navigator.clipboard.writeText(cleanDeviceId);
+      setCopiedId(true);
+      window.setTimeout(() => setCopiedId(false), 1800);
     } catch {
       // Ignore clipboard failure
     }
@@ -73,10 +80,10 @@ export function ActivationModal({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!hasValidNpsn) {
+    if (!hasValidDeviceId) {
       setFeedback({
         type: 'err',
-        text: 'NPSN sekolah belum diisi dengan benar. Silakan lengkapi di menu Profile terlebih dahulu.',
+        text: 'ID Perangkat belum siap. Muat ulang halaman lalu coba kembali.',
       });
       return;
     }
@@ -88,7 +95,7 @@ export function ActivationModal({
 
     setLoading(true);
     setFeedback(null);
-    const result = await verifyActivationOnline(cleanNpsn, cleanCode);
+    const result = await verifyActivationOnline(cleanDeviceId, cleanCode);
     setLoading(false);
 
     if (result.ok && result.valid) {
@@ -96,18 +103,18 @@ export function ActivationModal({
         type: 'ok',
         text:
           result.message ||
-          `Aktivasi berhasil! Daftar TP dan Daftar Kegiatan Kokurikuler kini terbuka untuk NPSN ${cleanNpsn}.`,
+          `Aktivasi berhasil! Daftar TP dan Daftar Kegiatan Kokurikuler kini terbuka di perangkat ${cleanDeviceId}.`,
       });
-      onActivated(cleanNpsn, cleanCode);
+      onActivated(cleanDeviceId, cleanCode);
     } else {
       setFeedback({
         type: 'err',
-        text: result.error || 'Kode aktivasi tidak valid untuk NPSN sekolah ini.',
+        text: result.error || 'Kode aktivasi tidak valid untuk perangkat ini.',
       });
     }
   };
 
-  const waMessage = `Halo Admin X-Degan Rapor, saya ingin mengaktifkan fitur Daftar TP & Daftar Kegiatan Kokurikuler.\n\nNama Sekolah: ${namaSekolah || '-'}\nNPSN: ${cleanNpsn || '(belum diisi)'}\n\nMohon informasi kode aktivasinya. Terima kasih.`;
+  const waMessage = `Halo Admin X-Degan Rapor, saya ingin mengaktifkan lisensi perangkat untuk membuka Daftar TP & Daftar Kegiatan Kokurikuler.\n\nID Perangkat: ${cleanDeviceId || '-'}\nNama Sekolah: ${namaSekolah || '-'}\nNPSN: ${cleanNpsn || '-'}\n\nMohon informasi kode aktivasinya. Terima kasih.`;
 
   return (
     <div
@@ -139,12 +146,15 @@ export function ActivationModal({
             </div>
             <div>
               <h2 className="font-display text-lg font-bold leading-tight">
-                {isActivated ? 'Fitur Referensi Sudah Aktif' : 'Aktivasi Daftar TP & Kokurikuler'}
+                {isOwnerFullAccess
+                  ? 'Akses Penuh Pemilik Aktif'
+                  : isActivated
+                  ? 'Perangkat Sudah Aktif'
+                  : 'Aktivasi Lisensi Perangkat'}
               </h2>
               <p className="mt-1 text-xs leading-relaxed text-blue-100/90">
-                1 kode aktivasi berbasis NPSN membuka seluruh Bank Referensi TP (Kelas 1–6) dan
-                120 Pilihan Kegiatan Kokurikuler SD (Kelas 1–6) dengan verifikasi online via
-                Firebase.
+                1 kode aktivasi berlaku untuk 1 perangkat (Device ID) dan membuka seluruh Bank
+                Referensi TP (Kelas 1–6) serta 120 Pilihan Kegiatan Kokurikuler SD (Kelas 1–6).
               </p>
             </div>
           </div>
@@ -152,26 +162,40 @@ export function ActivationModal({
 
         {/* Body */}
         <div className="space-y-4 p-6">
-          {/* School NPSN Info */}
-          <div className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3">
-            <div className="min-w-0">
-              <p className="truncate text-xs font-bold text-slate-900">
-                {namaSekolah || 'Sekolah Belum Dinamai'}
-              </p>
-              <p className="mt-0.5 text-[11.5px] text-slate-600">
-                NPSN:{' '}
-                <span className="font-mono font-bold text-[#0f4494]">
-                  {cleanNpsn || 'Belum diisi'}
-                </span>
+          {/* Owner Full Access Exemption Notice */}
+          {isOwnerFullAccess && (
+            <div className="flex items-start gap-2.5 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs text-emerald-900">
+              <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />
+              <p className="leading-relaxed">
+                <strong>Pengecualian Resmi Aktif.</strong> NPSN{' '}
+                <span className="font-mono font-bold">{OWNER_GENERATOR_NPSN}</span> otomatis
+                mendapatkan akses penuh ke seluruh fitur tanpa memerlukan kode aktivasi perangkat.
               </p>
             </div>
-            {hasValidNpsn ? (
+          )}
+
+          {/* Device ID Info */}
+          <div className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3">
+            <div className="min-w-0">
+              <p className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                <Laptop className="h-3.5 w-3.5 text-[#0f4494]" />
+                ID Perangkat Ini
+              </p>
+              <p className="mt-0.5 font-mono text-sm font-bold tracking-wider text-[#0f4494] select-all">
+                {cleanDeviceId || 'Memuat...'}
+              </p>
+              <p className="mt-0.5 truncate text-[11px] text-slate-500">
+                {namaSekolah || 'Sekolah Belum Dinamai'}
+                {cleanNpsn ? ` · NPSN ${cleanNpsn}` : ''}
+              </p>
+            </div>
+            {hasValidDeviceId && (
               <button
                 type="button"
-                onClick={handleCopyNpsn}
+                onClick={handleCopyDeviceId}
                 className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-100"
               >
-                {copiedNpsn ? (
+                {copiedId ? (
                   <>
                     <Check className="h-3.5 w-3.5 text-emerald-600" />
                     Tersalin
@@ -179,20 +203,9 @@ export function ActivationModal({
                 ) : (
                   <>
                     <Copy className="h-3.5 w-3.5" />
-                    Salin NPSN
+                    Salin ID
                   </>
                 )}
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={() => {
-                  onClose();
-                  onGoToProfile();
-                }}
-                className="shrink-0 rounded-lg bg-amber-500 px-3 py-1.5 text-[11px] font-semibold text-white hover:bg-amber-600"
-              >
-                Isi NPSN di Profile
               </button>
             )}
           </div>
@@ -216,45 +229,47 @@ export function ActivationModal({
           )}
 
           {/* Code Form */}
-          <form onSubmit={handleSubmit} className="space-y-3">
-            <label className="block space-y-1.5 text-xs">
-              <span className="font-semibold text-slate-700">Kode Aktivasi (Format XDGN)</span>
-              <div className="relative">
-                <KeyRound className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-                <input
-                  type="text"
-                  value={codeInput}
-                  onChange={(e) => setCodeInput(normalizeCodeClient(e.target.value))}
-                  placeholder="XDGN-XXXX-XXXX-XXXX"
-                  autoComplete="off"
-                  spellCheck={false}
-                  className="w-full rounded-xl border border-slate-300 bg-white py-2.5 pl-9 pr-3 font-mono text-sm font-bold tracking-wider text-slate-900 uppercase focus:border-[#0f4494] focus:outline-none"
-                />
-              </div>
-              <span className="block text-[11px] text-slate-500">
-                Verifikasi membutuhkan koneksi internet. Setelah aktif, fitur tetap bisa digunakan
-                secara offline untuk NPSN ini.
-              </span>
-            </label>
+          {!isOwnerFullAccess && (
+            <form onSubmit={handleSubmit} className="space-y-3">
+              <label className="block space-y-1.5 text-xs">
+                <span className="font-semibold text-slate-700">Kode Aktivasi (Format XDGN)</span>
+                <div className="relative">
+                  <KeyRound className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                  <input
+                    type="text"
+                    value={codeInput}
+                    onChange={(e) => setCodeInput(normalizeCodeClient(e.target.value))}
+                    placeholder="XDGN-XXXX-XXXX-XXXX"
+                    autoComplete="off"
+                    spellCheck={false}
+                    className="w-full rounded-xl border border-slate-300 bg-white py-2.5 pl-9 pr-3 font-mono text-sm font-bold tracking-wider text-slate-900 uppercase focus:border-[#0f4494] focus:outline-none"
+                  />
+                </div>
+                <span className="block text-[11px] text-slate-500">
+                  Verifikasi membutuhkan koneksi internet. Setelah aktif, fitur tetap bisa digunakan
+                  secara offline di perangkat ini.
+                </span>
+              </label>
 
-            <button
-              type="submit"
-              disabled={loading || !hasValidNpsn}
-              className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#0f4494] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#0b3473] disabled:opacity-50"
-            >
-              {loading ? (
-                <>
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                  Memverifikasi Online...
-                </>
-              ) : (
-                <>
-                  <ShieldCheck className="h-4 w-4" />
-                  Verifikasi Online &amp; Aktifkan
-                </>
-              )}
-            </button>
-          </form>
+              <button
+                type="submit"
+                disabled={loading || !hasValidDeviceId}
+                className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#0f4494] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#0b3473] disabled:opacity-50"
+              >
+                {loading ? (
+                  <>
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                    Memverifikasi Online...
+                  </>
+                ) : (
+                  <>
+                    <ShieldCheck className="h-4 w-4" />
+                    Verifikasi Online &amp; Aktifkan
+                  </>
+                )}
+              </button>
+            </form>
+          )}
 
           {/* Help / Request Code Actions */}
           <div className="grid grid-cols-1 gap-2 border-t border-slate-100 pt-4 sm:grid-cols-2">

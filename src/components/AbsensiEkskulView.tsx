@@ -4,6 +4,7 @@ import {
   CheckCircle2,
   Download,
   Plus,
+  Sparkles,
   Trash2,
   Upload,
 } from 'lucide-react';
@@ -11,20 +12,29 @@ import type {
   CatatanSiswa,
   EkskulItem,
   Kelas,
+  MataPelajaran,
+  NilaiRapor,
   SekolahInfo,
   Siswa,
 } from '../types/erapor';
+import {
+  CATATAN_WALI_PRESETS,
+  generateCatatanWaliKelasOtomatis,
+} from '../utils/catatanHelpers';
 import {
   downloadCatatanExcelTemplate,
   importCatatanFromExcelFile,
 } from '../utils/excelHelpers';
 import { buildCatatanId } from '../utils/gradeHelpers';
+import { getMapelForKelas } from '../utils/mapelHelpers';
 
 interface AbsensiEkskulViewProps {
   sekolah: SekolahInfo;
   kelasList: Kelas[];
   siswaList: Siswa[];
   catatanList: CatatanSiswa[];
+  mapelList?: MataPelajaran[];
+  nilaiList?: NilaiRapor[];
   selectedKelasId: string;
   onSelectKelas: (id: string) => void;
   onSaveCatatanList: (next: CatatanSiswa[]) => void;
@@ -35,6 +45,8 @@ export function AbsensiEkskulView({
   kelasList,
   siswaList,
   catatanList,
+  mapelList = [],
+  nilaiList = [],
   selectedKelasId,
   onSelectKelas,
   onSaveCatatanList,
@@ -165,6 +177,77 @@ export function AbsensiEkskulView({
     }
   };
 
+  const buildAutoNoteForStudent = (siswa: Siswa, cat: CatatanSiswa): string => {
+    const classMapel = activeKelas ? getMapelForKelas(mapelList, activeKelas.id) : mapelList;
+    const mapelIds = new Set(classMapel.map((m) => m.id));
+    const sNilai = nilaiList.filter(
+      (n) =>
+        n.siswaId === siswa.id &&
+        n.tahunAjaran === sekolah.tahunAjaran &&
+        n.semester === sekolah.semester &&
+        (mapelIds.size === 0 || mapelIds.has(n.mapelId)) &&
+        n.nilaiAkhir > 0
+    );
+    const avgNilai =
+      sNilai.length > 0
+        ? sNilai.reduce((sum, n) => sum + n.nilaiAkhir, 0) / sNilai.length
+        : 0;
+    return generateCatatanWaliKelasOtomatis({
+      namaSiswa: siswa.nama,
+      avgNilai,
+      filledCount: sNilai.length,
+      sakit: cat.sakit,
+      izin: cat.izin,
+      alpa: cat.tanpaKeterangan,
+      hasKokurikuler: Boolean(cat.kokurikuler?.trim()),
+      statusNaikKelas: cat.statusNaikKelas,
+      semester: sekolah.semester,
+    });
+  };
+
+  const handleAutoGenerateSingle = (siswa: Siswa) => {
+    const current = getOrCreateCatatan(siswa.id);
+    const generated = buildAutoNoteForStudent(siswa, current);
+    upsertCatatan({ ...current, catatanWaliKelas: generated });
+  };
+
+  const handleAutoGenerateBulk = (onlyEmpty: boolean) => {
+    if (studentsInClass.length === 0) return;
+    const now = new Date().toISOString();
+    const map = new Map(catatanList.map((c) => [c.id, c]));
+    let updatedCount = 0;
+
+    for (const siswa of studentsInClass) {
+      const current = getOrCreateCatatan(siswa.id);
+      if (onlyEmpty && current.catatanWaliKelas.trim().length > 0) {
+        continue;
+      }
+      const nextNote = buildAutoNoteForStudent(siswa, current);
+      map.set(current.id, {
+        ...current,
+        catatanWaliKelas: nextNote,
+        updatedAt: now,
+      });
+      updatedCount++;
+    }
+
+    if (updatedCount === 0) {
+      setNotice({
+        type: 'ok',
+        text: 'Semua siswa di kelas ini sudah memiliki catatan wali kelas.',
+      });
+      return;
+    }
+
+    onSaveCatatanList(Array.from(map.values()));
+    setNotice({
+      type: 'ok',
+      text: onlyEmpty
+        ? `Catatan wali kelas otomatis disusun untuk ${updatedCount} siswa yang masih kosong.`
+        : `Catatan wali kelas otomatis diperbarui untuk seluruh ${updatedCount} siswa di ${activeKelas?.nama ?? 'kelas ini'}.`,
+    });
+  };
+
   if (!activeKelas) {
     return (
       <div className="rounded-xl border border-slate-200 bg-white p-10 text-center text-sm text-slate-600">
@@ -229,10 +312,30 @@ export function AbsensiEkskulView({
             onChange={handleImportFile}
             className="hidden"
           />
+
+          <div className="hidden sm:block h-5 w-px bg-slate-200 mx-0.5" />
+
+          <button
+            type="button"
+            onClick={() => handleAutoGenerateBulk(true)}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2 text-xs font-semibold text-emerald-800 hover:bg-emerald-100 transition-colors whitespace-nowrap"
+          >
+            <Sparkles className="h-3.5 w-3.5" />
+            Susun Catatan Kosong
+          </button>
+
+          <button
+            type="button"
+            onClick={() => handleAutoGenerateBulk(false)}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition-colors whitespace-nowrap"
+          >
+            <Sparkles className="h-3.5 w-3.5 text-[#0f4494]" />
+            Susun Semua Catatan
+          </button>
         </div>
 
         <p className="text-[11.5px] text-slate-500">
-          Template Excel otomatis memuat daftar siswa &amp; data yang sudah tersimpan (kolom <strong>Sakit, Izin, Alpa, Status Kenaikan, Ekskul 1–3, Catatan Wali Kelas, Tanggapan Orang Tua</strong>). Edit di Excel lalu impor kembali sekaligus satu kelas.
+          Template Excel otomatis memuat daftar siswa &amp; data tersimpan. Fitur <strong>Susun Catatan Otomatis</strong> menyesuaikan kalimat berdasarkan rata-rata nilai, absensi (S/I/A), kokurikuler, dan status kenaikan siswa — tetap bisa Anda edit manual kapan saja.
         </p>
 
         {notice && (
@@ -384,11 +487,40 @@ export function AbsensiEkskulView({
               {/* Catatan Wali Kelas & Tanggapan Orang Tua */}
               <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
                 <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">
-                    Catatan Wali Kelas
-                  </label>
+                  <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
+                    <label className="text-xs font-medium text-slate-700">
+                      Catatan Wali Kelas
+                    </label>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => handleAutoGenerateSingle(s)}
+                        className="inline-flex items-center gap-1 rounded-md border border-blue-200 bg-blue-50 px-2 py-0.5 text-[10.5px] font-semibold text-[#0f4494] hover:bg-blue-100"
+                      >
+                        <Sparkles className="h-3 w-3" />
+                        Susun Otomatis
+                      </button>
+                      <select
+                        value=""
+                        onChange={(e) => {
+                          const chosen = CATATAN_WALI_PRESETS.find((p) => p.id === e.target.value);
+                          if (chosen) {
+                            upsertCatatan({ ...cat, catatanWaliKelas: chosen.teks });
+                          }
+                        }}
+                        className="rounded-md border border-slate-300 bg-white px-2 py-0.5 text-[10.5px] text-slate-700 focus:border-[#0f4494] focus:outline-none"
+                      >
+                        <option value="">Bank Kalimat...</option>
+                        {CATATAN_WALI_PRESETS.map((p) => (
+                          <option key={p.id} value={p.id}>
+                            [{p.kategori}] {p.label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
                   <textarea
-                    rows={2}
+                    rows={3}
                     value={cat.catatanWaliKelas}
                     onChange={(e) =>
                       upsertCatatan({ ...cat, catatanWaliKelas: e.target.value })

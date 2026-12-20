@@ -44,9 +44,11 @@ import { WhatsAppFloatingWidget } from './components/WhatsAppChatButton';
 import { usePWAInstall } from './hooks/usePWAInstall';
 import {
   clearStoredActivation,
+  getOrCreateLocalDeviceId,
   isOwnerNpsn,
   normalizeNpsnClient,
   readStoredActivation,
+  syncDeviceIdFromDesktop,
   verifyActivationOnline,
   type StoredActivation,
 } from './services/activationService';
@@ -120,6 +122,11 @@ const TAB_LABELS: Record<ActiveTab, string> = {
   generator_kode: 'Generator Kode Aktivasi',
 };
 
+const LAST_BACKUP_KEY = 'erapor_last_backup_at_v1';
+const BACKUP_REMINDER_DISMISS_KEY = 'erapor_backup_remind_dismiss_v1';
+const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
+const THREE_DAYS_MS = 3 * 24 * 60 * 60 * 1000;
+
 export default function App() {
   const [snapshot, setSnapshot] = useState<ERaporDatabaseSnapshot | null>(null);
   const [storageEngine, setStorageEngine] = useState<'IndexedDB' | 'LocalStorage'>('IndexedDB');
@@ -130,14 +137,49 @@ export default function App() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [donasiOpen, setDonasiOpen] = useState(false);
   const [activationModalOpen, setActivationModalOpen] = useState(false);
+  const [deviceId, setDeviceId] = useState<string>(() => getOrCreateLocalDeviceId());
   const [storedActivation, setStoredActivation] = useState<StoredActivation | null>(() =>
     readStoredActivation()
   );
+  const [lastBackupAt, setLastBackupAt] = useState<number>(() => {
+    try {
+      return Number(window.localStorage.getItem(LAST_BACKUP_KEY) || '0') || 0;
+    } catch {
+      return 0;
+    }
+  });
+  const [backupDismissedAt, setBackupDismissedAt] = useState<number>(() => {
+    try {
+      return Number(window.localStorage.getItem(BACKUP_REMINDER_DISMISS_KEY) || '0') || 0;
+    } catch {
+      return 0;
+    }
+  });
   const [pwaModalOpen, setPwaModalOpen] = useState(false);
   const pwa = usePWAInstall();
 
   const [openInputGroup, setOpenInputGroup] = useState(true);
   const [openKokurikulerGroup, setOpenKokurikulerGroup] = useState(true);
+
+  const recordBackupDownloaded = () => {
+    const now = Date.now();
+    setLastBackupAt(now);
+    try {
+      window.localStorage.setItem(LAST_BACKUP_KEY, String(now));
+    } catch {
+      // Ignore storage access errors
+    }
+  };
+
+  const dismissBackupReminder = () => {
+    const now = Date.now();
+    setBackupDismissedAt(now);
+    try {
+      window.localStorage.setItem(BACKUP_REMINDER_DISMISS_KEY, String(now));
+    } catch {
+      // Ignore storage access errors
+    }
+  };
 
   useEffect(() => {
     let mounted = true;
@@ -154,13 +196,37 @@ export default function App() {
     };
   }, []);
 
-  // Re-verify stored activation online whenever NPSN changes (graceful offline fallback)
-  const currentSchoolNpsn = normalizeNpsnClient(snapshot?.sekolah.npsn);
+  // Sync machine-bound Device ID when running inside Electron desktop app
   useEffect(() => {
-    if (!currentSchoolNpsn || !storedActivation) return;
-    if (storedActivation.npsn !== currentSchoolNpsn) return;
+    let mounted = true;
+    syncDeviceIdFromDesktop(deviceId).then((resolvedId) => {
+      if (mounted && resolvedId && resolvedId !== deviceId) {
+        setDeviceId(resolvedId);
+      }
+    });
+    return () => {
+      mounted = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const currentSchoolNpsn = normalizeNpsnClient(snapshot?.sekolah.npsn);
+  const isOwnerFullAccess = isOwnerNpsn(currentSchoolNpsn);
+  const isDeviceActivated =
+    isOwnerFullAccess ||
+    Boolean(
+      storedActivation &&
+        deviceId &&
+        storedActivation.deviceId === deviceId &&
+        storedActivation.code.length > 0
+    );
+
+  // Re-verify stored device activation online (graceful offline fallback; skipped for NPSN 20530923)
+  useEffect(() => {
+    if (isOwnerFullAccess || !deviceId || !storedActivation) return;
+    if (storedActivation.deviceId !== deviceId) return;
     let cancelled = false;
-    verifyActivationOnline(currentSchoolNpsn, storedActivation.code).then((res) => {
+    verifyActivationOnline(deviceId, storedActivation.code).then((res) => {
       if (cancelled) return;
       if (!res.offline && !res.valid) {
         clearStoredActivation();
@@ -171,7 +237,7 @@ export default function App() {
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [currentSchoolNpsn]);
+  }, [deviceId, isOwnerFullAccess]);
 
   // If user switches away from owner NPSN while viewing generator, return to Ringkasan
   useEffect(() => {
@@ -459,7 +525,7 @@ export default function App() {
 
           <div className="text-center leading-tight">
             <p className="font-display text-[14.5px] font-bold tracking-wide text-white">
-              X-Degan Rapor
+              X-Degan Rapor <span className="text-[11px] font-medium text-blue-200/85">v1.2.6</span>
             </p>
             <p className="mt-0.5 text-[10px] font-semibold uppercase tracking-widest text-blue-200/80">
               TA {snapshot.sekolah.tahunAjaran} · Semester {snapshot.sekolah.semester}
@@ -853,7 +919,10 @@ export default function App() {
 
             <button
               type="button"
-              onClick={() => downloadDatabaseBackupFile(snapshot)}
+              onClick={() => {
+                downloadDatabaseBackupFile(snapshot);
+                recordBackupDownloaded();
+              }}
               className="inline-flex items-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50 px-2.5 sm:px-3 py-1.5 text-xs font-semibold text-[#0f4494] hover:bg-blue-100 transition-colors whitespace-nowrap shrink-0"
             >
               <Download className="h-3.5 w-3.5" />
@@ -880,6 +949,47 @@ export default function App() {
         {/* Main Viewport */}
         <main className="flex-1 px-4 py-5 pb-24 sm:px-6 sm:py-6 sm:pb-24">
           <div className="mx-auto max-w-6xl space-y-5">
+            {snapshot.siswa.length > 0 &&
+              (lastBackupAt === 0 || Date.now() - lastBackupAt >= SEVEN_DAYS_MS) &&
+              (backupDismissedAt === 0 || Date.now() - backupDismissedAt >= THREE_DAYS_MS) && (
+                <div className="no-print flex flex-col gap-3 rounded-2xl border border-amber-200 bg-amber-50/90 px-4 py-3 text-xs text-amber-950 sm:flex-row sm:items-center sm:justify-between">
+                  <div className="flex items-start gap-2.5">
+                    <Database className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
+                    <p>
+                      {lastBackupAt === 0 ? (
+                        <>
+                          <strong>Pengingat Backup:</strong> Anda belum pernah mencadangkan data rapor ke komputer. Simpan file cadangan (.json) secara berkala agar data tetap aman.
+                        </>
+                      ) : (
+                        <>
+                          <strong>Pengingat Backup:</strong> Sudah lebih dari{' '}
+                          {Math.floor((Date.now() - lastBackupAt) / (24 * 60 * 60 * 1000))} hari sejak backup terakhir. Disarankan menyimpan cadangan terbaru (.json).
+                        </>
+                      )}
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        downloadDatabaseBackupFile(snapshot);
+                        recordBackupDownloaded();
+                      }}
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-amber-700 px-3 py-1.5 text-[11.5px] font-semibold text-white hover:bg-amber-800 whitespace-nowrap"
+                    >
+                      <Download className="h-3.5 w-3.5" />
+                      Backup Sekarang
+                    </button>
+                    <button
+                      type="button"
+                      onClick={dismissBackupReminder}
+                      className="rounded-lg border border-amber-300 bg-white px-2.5 py-1.5 text-[11.5px] font-medium text-amber-900 hover:bg-amber-100 whitespace-nowrap"
+                    >
+                      Nanti Saja
+                    </button>
+                  </div>
+                </div>
+              )}
             <DonasiBannerCard onOpenDonasi={() => setDonasiOpen(true)} />
             {activeTab === 'ringkasan' && (
               <RingkasanView
@@ -916,12 +1026,16 @@ export default function App() {
                 sekolah={snapshot.sekolah}
                 kelasList={snapshot.kelas}
                 siswaList={snapshot.siswa}
+                catatanList={snapshot.catatan}
                 selectedKelasId={effectiveKelasId}
                 onSelectKelas={setSelectedKelasId}
                 onSaveKelasList={(kelas: Kelas[]) => persistSnapshot({ ...snapshot, kelas })}
                 onSaveSiswaList={(siswa: Siswa[]) => persistSnapshot({ ...snapshot, siswa })}
                 onSaveKelasAndSiswa={(kelas: Kelas[], siswa: Siswa[]) =>
                   persistSnapshot({ ...snapshot, kelas, siswa })
+                }
+                onSavePromotionData={(kelas: Kelas[], siswa: Siswa[], catatan: CatatanSiswa[]) =>
+                  persistSnapshot({ ...snapshot, kelas, siswa, catatan })
                 }
               />
             )}
@@ -947,11 +1061,7 @@ export default function App() {
                 selectedKelasId={effectiveKelasId}
                 onSelectKelas={setSelectedKelasId}
                 initialMapelId={tpInitialMapelId}
-                isActivated={Boolean(
-                  storedActivation &&
-                    currentSchoolNpsn &&
-                    storedActivation.npsn === currentSchoolNpsn
-                )}
+                isActivated={isDeviceActivated}
                 onOpenActivation={() => setActivationModalOpen(true)}
                 onSaveMapelList={(mapel: MataPelajaran[]) => persistSnapshot({ ...snapshot, mapel })}
               />
@@ -1041,11 +1151,7 @@ export default function App() {
                       : 'kokurikuler_deskripsi'
                   )
                 }
-                isActivated={Boolean(
-                  storedActivation &&
-                    currentSchoolNpsn &&
-                    storedActivation.npsn === currentSchoolNpsn
-                )}
+                isActivated={isDeviceActivated}
                 onOpenActivation={() => setActivationModalOpen(true)}
               />
             )}
@@ -1056,6 +1162,8 @@ export default function App() {
                 kelasList={snapshot.kelas}
                 siswaList={snapshot.siswa}
                 catatanList={snapshot.catatan}
+                mapelList={snapshot.mapel}
+                nilaiList={snapshot.nilai}
                 selectedKelasId={effectiveKelasId}
                 onSelectKelas={setSelectedKelasId}
                 onSaveCatatanList={(catatan: CatatanSiswa[]) =>
@@ -1141,6 +1249,9 @@ export default function App() {
                 catatanList={snapshot.catatan}
                 selectedKelasId={effectiveKelasId}
                 onSelectKelas={setSelectedKelasId}
+                onSaveSekolah={(sekolah: SekolahInfo) =>
+                  persistSnapshot({ ...snapshot, sekolah })
+                }
               />
             )}
 
@@ -1200,16 +1311,18 @@ export default function App() {
                   setLastSavedAt(new Date().toISOString());
                   setSelectedKelasId('all');
                 }}
+                onBackupDownloaded={recordBackupDownloaded}
               />
             )}
 
             {activeTab === 'generator_kode' && (
               <GeneratorKodeView
+                currentDeviceId={deviceId}
                 currentNpsn={snapshot.sekolah.npsn}
                 currentNamaSekolah={snapshot.sekolah.namaSekolah}
-                onSelfActivated={(npsn, code) =>
+                onSelfActivated={(activatedDeviceId, code) =>
                   setStoredActivation({
-                    npsn,
+                    deviceId: activatedDeviceId,
                     code,
                     verifiedAt: new Date().toISOString(),
                   })
@@ -1223,26 +1336,23 @@ export default function App() {
       <ActivationModal
         open={activationModalOpen}
         onClose={() => setActivationModalOpen(false)}
+        deviceId={deviceId}
         namaSekolah={snapshot.sekolah.namaSekolah}
         npsn={snapshot.sekolah.npsn}
-        isActivated={Boolean(
-          storedActivation &&
-            currentSchoolNpsn &&
-            storedActivation.npsn === currentSchoolNpsn
-        )}
+        isActivated={isDeviceActivated}
+        isOwnerFullAccess={isOwnerFullAccess}
         activatedCode={
-          storedActivation && storedActivation.npsn === currentSchoolNpsn
+          storedActivation && storedActivation.deviceId === deviceId
             ? storedActivation.code
             : undefined
         }
-        onActivated={(npsn, code) =>
+        onActivated={(activatedDeviceId, code) =>
           setStoredActivation({
-            npsn,
+            deviceId: activatedDeviceId,
             code,
             verifiedAt: new Date().toISOString(),
           })
         }
-        onGoToProfile={() => handleNavigate('sekolah')}
         onOpenDonasi={() => setDonasiOpen(true)}
       />
       <DonasiModal open={donasiOpen} onClose={() => setDonasiOpen(false)} />

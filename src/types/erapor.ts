@@ -32,6 +32,9 @@ export interface SekolahInfo {
   tempatTerbit: string;
   tanggalRapor: string;
   logoDataUrl?: string;
+  ttdKepalaSekolahDataUrl?: string;
+  stempelSekolahDataUrl?: string;
+  tampilkanTtdDigital?: boolean;
 }
 
 export interface Kelas {
@@ -42,6 +45,7 @@ export interface Kelas {
   waliKelas: string;
   nipWaliKelas: string;
   dapodikRombelId?: string;
+  ttdWaliKelasDataUrl?: string;
 }
 
 export interface Siswa {

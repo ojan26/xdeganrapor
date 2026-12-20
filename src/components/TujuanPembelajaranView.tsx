@@ -326,7 +326,7 @@ export function TujuanPembelajaranView({
             <div className="flex items-start gap-2.5 text-xs text-amber-950">
               <Lock className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
               <p className="leading-relaxed">
-                <strong>Bank Referensi TP Terkunci.</strong> Aktivasi berbasis NPSN diperlukan
+                <strong>Bank Referensi TP Terkunci.</strong> Aktivasi lisensi perangkat diperlukan
                 untuk melihat, mencentang, dan memuat seluruh daftar TP otomatis Kelas 1–6. Anda
                 tetap dapat menambah TP manual lewat tombol <strong>Tambah TP</strong>.
               </p>

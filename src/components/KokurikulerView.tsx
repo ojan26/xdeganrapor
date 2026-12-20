@@ -925,7 +925,7 @@ export function KokurikulerView({
                       <Lock className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
                       <p className="leading-relaxed">
                         <strong>120 Pilihan Kegiatan Kokurikuler SD Terkunci.</strong> Aktifkan
-                        dengan kode berbasis NPSN untuk membuka &amp; mencentang seluruh referensi
+                        dengan kode lisensi perangkat untuk membuka &amp; mencentang seluruh referensi
                         Kelas 1–6. Anda tetap bebas mengetik tema manual atau menambah kegiatan
                         sendiri di bawah.
                       </p>
@@ -1034,7 +1034,7 @@ export function KokurikulerView({
                             Daftar Kegiatan Terkunci
                           </p>
                           <p className="mt-1 text-xs leading-relaxed text-slate-600">
-                            Masukkan kode aktivasi NPSN untuk membuka &amp; mencentang 120 pilihan
+                            Masukkan kode aktivasi perangkat untuk membuka &amp; mencentang 120 pilihan
                             kegiatan kokurikuler SD (Kelas 1–6).
                           </p>
                         </div>

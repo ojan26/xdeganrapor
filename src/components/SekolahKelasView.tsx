@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Pencil, Plus, Save, Trash2 } from 'lucide-react';
+import { Pencil, Plus, Save, Stamp, Trash2, Upload } from 'lucide-react';
 import type {
   Kelas,
   KurikulumType,
@@ -7,6 +7,7 @@ import type {
   SekolahInfo,
   SemesterType,
 } from '../types/erapor';
+import { readSignatureImageAsDataUrl } from '../utils/catatanHelpers';
 import { getFaseByTingkat } from '../utils/gradeHelpers';
 
 interface SekolahKelasViewProps {
@@ -63,6 +64,28 @@ export function SekolahKelasView({
     e.preventDefault();
     onSaveSekolah(formSekolah);
     flashNotice('Profil sekolah dan data kepala sekolah berhasil disimpan.');
+  };
+
+  const handleUploadSekolahImage = async (
+    field: 'ttdKepalaSekolahDataUrl' | 'stempelSekolahDataUrl',
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      const dataUrl = await readSignatureImageAsDataUrl(file, 520, 320);
+      const next = { ...formSekolah, [field]: dataUrl };
+      setFormSekolah(next);
+      onSaveSekolah(next);
+      flashNotice(
+        field === 'ttdKepalaSekolahDataUrl'
+          ? 'Tanda tangan Kepala Sekolah berhasil diunggah dan disimpan.'
+          : 'Stempel sekolah berhasil diunggah dan disimpan.'
+      );
+    } catch (err) {
+      flashNotice(err instanceof Error ? err.message : 'Gagal membaca file gambar.');
+    }
   };
 
   const openNewKelas = () => {
@@ -450,6 +473,129 @@ export function SekolahKelasView({
                   className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-[#0f4494] focus:outline-none"
                 />
               </div>
+            </div>
+
+            {/* Tanda Tangan Kepala Sekolah & Stempel Digital (Opsional) */}
+            <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50/70 p-4 space-y-4">
+              <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                <div className="flex items-center gap-2">
+                  <Stamp className="h-4 w-4 text-[#0f4494]" />
+                  <div>
+                    <h3 className="text-xs font-bold text-slate-900">
+                      Tanda Tangan &amp; Stempel Digital (Opsional)
+                    </h3>
+                    <p className="text-[11px] text-slate-500">
+                      Gunakan gambar PNG berlatar belakang transparan. Bisa disembunyikan kapan saja jika ingin tanda tangan basah.
+                    </p>
+                  </div>
+                </div>
+                <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer select-none whitespace-nowrap">
+                  <input
+                    type="checkbox"
+                    checked={formSekolah.tampilkanTtdDigital !== false}
+                    onChange={(e) => {
+                      const next = { ...formSekolah, tampilkanTtdDigital: e.target.checked };
+                      setFormSekolah(next);
+                      onSaveSekolah(next);
+                    }}
+                    className="h-4 w-4 rounded border-slate-300 accent-[#0f4494]"
+                  />
+                  Tampilkan saat cetak rapor
+                </label>
+              </div>
+
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                {/* TTD Kepala Sekolah */}
+                <div className="flex items-center gap-3 rounded-xl border border-slate-200 bg-white p-3">
+                  <div className="flex h-16 w-28 shrink-0 items-center justify-center rounded-lg border border-dashed border-slate-300 bg-slate-50 overflow-hidden p-1">
+                    {formSekolah.ttdKepalaSekolahDataUrl ? (
+                      <img
+                        src={formSekolah.ttdKepalaSekolahDataUrl}
+                        alt="TTD Kepala Sekolah"
+                        className="max-h-full max-w-full object-contain"
+                      />
+                    ) : (
+                      <span className="text-[10px] text-slate-400 text-center">Belum ada TTD</span>
+                    )}
+                  </div>
+                  <div className="min-w-0 flex-1 space-y-1.5">
+                    <p className="text-xs font-semibold text-slate-800">TTD Kepala Sekolah</p>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <label className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-blue-200 bg-blue-50 px-2.5 py-1 text-[11px] font-semibold text-[#0f4494] hover:bg-blue-100">
+                        <Upload className="h-3 w-3" />
+                        Unggah PNG
+                        <input
+                          type="file"
+                          accept="image/png,image/jpeg,image/webp"
+                          onChange={(e) => handleUploadSekolahImage('ttdKepalaSekolahDataUrl', e)}
+                          className="hidden"
+                        />
+                      </label>
+                      {formSekolah.ttdKepalaSekolahDataUrl && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const next = { ...formSekolah, ttdKepalaSekolahDataUrl: undefined };
+                            setFormSekolah(next);
+                            onSaveSekolah(next);
+                          }}
+                          className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-2 py-1 text-[11px] font-medium text-rose-700 hover:bg-rose-100"
+                        >
+                          <Trash2 className="h-3 w-3" />
+                          Hapus
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Stempel Sekolah */}
+                <div className="flex items-center gap-3 rounded-xl border border-slate-200 bg-white p-3">
+                  <div className="flex h-16 w-28 shrink-0 items-center justify-center rounded-lg border border-dashed border-slate-300 bg-slate-50 overflow-hidden p-1">
+                    {formSekolah.stempelSekolahDataUrl ? (
+                      <img
+                        src={formSekolah.stempelSekolahDataUrl}
+                        alt="Stempel Sekolah"
+                        className="max-h-full max-w-full object-contain"
+                      />
+                    ) : (
+                      <span className="text-[10px] text-slate-400 text-center">Belum ada Stempel</span>
+                    )}
+                  </div>
+                  <div className="min-w-0 flex-1 space-y-1.5">
+                    <p className="text-xs font-semibold text-slate-800">Stempel Sekolah</p>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <label className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-blue-200 bg-blue-50 px-2.5 py-1 text-[11px] font-semibold text-[#0f4494] hover:bg-blue-100">
+                        <Upload className="h-3 w-3" />
+                        Unggah PNG
+                        <input
+                          type="file"
+                          accept="image/png,image/jpeg,image/webp"
+                          onChange={(e) => handleUploadSekolahImage('stempelSekolahDataUrl', e)}
+                          className="hidden"
+                        />
+                      </label>
+                      {formSekolah.stempelSekolahDataUrl && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const next = { ...formSekolah, stempelSekolahDataUrl: undefined };
+                            setFormSekolah(next);
+                            onSaveSekolah(next);
+                          }}
+                          className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-2 py-1 text-[11px] font-medium text-rose-700 hover:bg-rose-100"
+                        >
+                          <Trash2 className="h-3 w-3" />
+                          Hapus
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              </div>
+              <p className="text-[10.5px] text-slate-500">
+                Tanda tangan masing-masing <strong>Wali Kelas</strong> dapat diunggah di menu <strong>Data Rombel → Pengaturan Wali Kelas &amp; Rombel</strong>.
+              </p>
             </div>
           </div>
 
