@@ -39,6 +39,111 @@ const MIME_TYPES = {
 
 let localServer = null;
 let mainWindow = null;
+let autoUpdater = null;
+let updateCheckInterval = null;
+
+try {
+  ({ autoUpdater } = require('electron-updater'));
+} catch {
+  autoUpdater = null;
+}
+
+const APP_VERSION = (() => {
+  try {
+    return typeof app.getVersion === 'function' ? app.getVersion() : '1.2.6';
+  } catch {
+    return '1.2.6';
+  }
+})();
+
+const updaterState = {
+  status: 'idle',
+  currentVersion: APP_VERSION,
+  latestVersion: undefined,
+  percent: 0,
+  message: undefined,
+  checkedAt: undefined,
+};
+
+function isAutoUpdaterAvailable() {
+  return Boolean(autoUpdater && app.isPackaged);
+}
+
+function setupAutoUpdater() {
+  if (!isAutoUpdaterAvailable()) {
+    updaterState.status = 'unsupported';
+    return;
+  }
+
+  autoUpdater.autoDownload = true;
+  autoUpdater.autoInstallOnAppQuit = true;
+
+  autoUpdater.on('checking-for-update', () => {
+    updaterState.status = 'checking';
+    updaterState.message = undefined;
+    updaterState.checkedAt = new Date().toISOString();
+  });
+
+  autoUpdater.on('update-available', (info) => {
+    updaterState.status = 'available';
+    updaterState.latestVersion = info && info.version ? String(info.version) : undefined;
+    updaterState.percent = 0;
+    updaterState.message = undefined;
+  });
+
+  autoUpdater.on('update-not-available', () => {
+    updaterState.status = 'not-available';
+    updaterState.percent = 0;
+    updaterState.message = undefined;
+    updaterState.checkedAt = new Date().toISOString();
+  });
+
+  autoUpdater.on('download-progress', (progress) => {
+    updaterState.status = 'downloading';
+    updaterState.percent =
+      progress && typeof progress.percent === 'number' ? progress.percent : 0;
+  });
+
+  autoUpdater.on('update-downloaded', (info) => {
+    updaterState.status = 'downloaded';
+    updaterState.latestVersion = info && info.version ? String(info.version) : updaterState.latestVersion;
+    updaterState.percent = 100;
+    updaterState.message = undefined;
+  });
+
+  autoUpdater.on('error', () => {
+    updaterState.status = 'error';
+    updaterState.message = 'Tidak dapat memeriksa pembaruan saat ini (offline atau server rilis belum dikonfigurasi).';
+  });
+
+  // Check silently shortly after launch, then every 6 hours
+  setTimeout(() => {
+    triggerUpdateCheck().catch(() => {});
+  }, 5000);
+  if (updateCheckInterval) clearInterval(updateCheckInterval);
+  updateCheckInterval = setInterval(() => {
+    triggerUpdateCheck().catch(() => {});
+  }, 6 * 60 * 60 * 1000);
+}
+
+async function triggerUpdateCheck() {
+  if (!isAutoUpdaterAvailable()) {
+    updaterState.status = 'unsupported';
+    return updaterState;
+  }
+  if (updaterState.status === 'checking' || updaterState.status === 'downloading') {
+    return updaterState;
+  }
+  try {
+    updaterState.status = 'checking';
+    updaterState.checkedAt = new Date().toISOString();
+    await autoUpdater.checkForUpdates();
+  } catch {
+    updaterState.status = 'error';
+    updaterState.message = 'Gagal menghubungi server pembaruan. Pastikan internet aktif.';
+  }
+  return updaterState;
+}
 
 // ==================== ONLINE NPSN ACTIVATION & GENERATOR API ====================
 const OWNER_NPSN = '20530923';
@@ -836,6 +941,50 @@ function startLocalBridgeServer() {
         return;
       }
 
+      if (pathname === '/api/desktop/update/status' && req.method === 'GET') {
+        sendJson(res, 200, {
+          ok: true,
+          available: isAutoUpdaterAvailable(),
+          ...updaterState,
+        });
+        return;
+      }
+
+      if (pathname === '/api/desktop/update/check' && req.method === 'POST') {
+        triggerUpdateCheck().finally(() => {
+          // Response already sent immediately if preferred; wait briefly for quick status flip
+        });
+        sendJson(res, 200, {
+          ok: true,
+          available: isAutoUpdaterAvailable(),
+          ...updaterState,
+        });
+        return;
+      }
+
+      if (pathname === '/api/desktop/update/install' && req.method === 'POST') {
+        if (!isAutoUpdaterAvailable() || updaterState.status !== 'downloaded') {
+          sendJson(res, 400, {
+            ok: false,
+            error: 'Belum ada paket pembaruan yang siap dipasang.',
+          });
+          return;
+        }
+        sendJson(res, 200, { ok: true });
+        setTimeout(() => {
+          if (localServer) {
+            try {
+              localServer.close();
+            } catch {
+              // Ignore close error
+            }
+            localServer = null;
+          }
+          autoUpdater.quitAndInstall(false, true);
+        }, 300);
+        return;
+      }
+
       if (pathname === '/api/device/id' && req.method === 'GET') {
         sendJson(res, 200, {
           ok: true,
@@ -954,6 +1103,7 @@ if (!gotSingleInstanceLock) {
       const started = await startLocalBridgeServer();
       localServer = started.server;
       createWindow(started.url);
+      setupAutoUpdater();
     } catch (err) {
       dialog.showErrorBox(
         'X-Degan Rapor Gagal Dimulai',
@@ -964,6 +1114,10 @@ if (!gotSingleInstanceLock) {
   });
 
   app.on('before-quit', () => {
+    if (updateCheckInterval) {
+      clearInterval(updateCheckInterval);
+      updateCheckInterval = null;
+    }
     if (localServer) {
       localServer.close();
       localServer = null;

@@ -57,3 +57,19 @@ Perintah lain yang tersedia:
 - Sebelum memperbarui atau memasang ulang versi baru, disarankan mengunduh cadangan melalui menu **Database Offline → Backup JSON**.
 - Jangan ubah port Dapodik dari `5774` kecuali di aplikasi Dapodik memang menggunakan port lain.
 - Jika saat `npm run desktop:msi` muncul error WiX / unduhan timeout, pastikan koneksi internet stabil lalu jalankan ulang perintahnya.
+
+---
+
+## Auto-Update Otomatis (`.exe` NSIS + `electron-updater`)
+
+Agar sekolah **tidak perlu mengunduh atau memasang ulang installer secara manual** setiap ada versi baru:
+
+1. Buka file **`electron-builder.json`**, lalu ganti bagian berikut dengan akun & repository GitHub Anda:
+   - `"owner": "GANTI_USERNAME_GITHUB"`
+   - `"repo": "GANTI_NAMA_REPO"`
+2. Untuk merilis versi baru (misalnya `1.2.7`):
+   - Naikkan `"version"` di **`package.json`** menjadi `"1.2.7"`.
+   - **Cara Otomatis (GitHub Actions):** Push kode lalu buat tag `v1.2.7` (`git tag v1.2.7 && git push origin v1.2.7`). Workflow `.github/workflows/release-desktop.yml` otomatis membangun `.exe`, `.blockmap`, dan `latest.yml` lalu mempublikasikannya ke GitHub Releases.
+   - **Cara Manual (Windows):** Klik ganda **`build-exe-windows.bat`**, lalu unggah ketiga file dari folder `release\` (`.exe`, `.blockmap`, dan `latest.yml`) ke GitHub Releases.
+3. Di komputer sekolah yang sudah memasang installer `.exe`, aplikasi otomatis mengecek pembaruan saat dibuka, mengunduhnya di latar belakang, lalu menampilkan tombol **Pasang & Restart** (data rapor offline tetap aman).
+

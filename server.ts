@@ -212,6 +212,18 @@ async function startServer() {
     res.json({ ok: true, source: 'browser', deviceId: null });
   });
 
+  // Web mode does not use Electron desktop auto-updater
+  app.get('/api/desktop/update/status', (_req, res) => {
+    let currentVersion = '1.2.6';
+    try {
+      const pkg = JSON.parse(fs.readFileSync(path.resolve(__dirname, 'package.json'), 'utf-8'));
+      if (pkg && typeof pkg.version === 'string') currentVersion = pkg.version;
+    } catch {
+      // Keep default
+    }
+    res.json({ ok: true, available: false, status: 'unsupported', currentVersion });
+  });
+
   // Public: verify an activation code against a Device ID online
   app.post('/api/activation/verify', (req, res) => {
     const ipKey = `verify:${getClientIpKey(req)}`;

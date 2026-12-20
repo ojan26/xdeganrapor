@@ -14,30 +14,39 @@
     "public/pwa-512x512.png",
     "package.json"
   ],
+  "publish": [
+    {
+      "provider": "github",
+      "owner": "ojan26",
+      "repo": "ojan26/xdeganrapor",
+      "releaseType": "release"
+    }
+  ],
   "win": {
     "icon": "public/pwa-512x512.png",
     "target": [
       {
-        "target": "msi",
+        "target": "nsis",
         "arch": ["x64"]
       },
       {
-        "target": "nsis",
+        "target": "msi",
         "arch": ["x64"]
       }
     ]
   },
-  "msi": {
+  "nsis": {
     "oneClick": false,
-    "perMachine": false,
+    "allowToChangeInstallationDirectory": true,
+    "differentialPackage": true,
     "createDesktopShortcut": true,
     "createStartMenuShortcut": true,
     "shortcutName": "X-Degan Rapor",
     "artifactName": "X-Degan-Rapor-${version}-Setup.${ext}"
   },
-  "nsis": {
+  "msi": {
     "oneClick": false,
-    "allowToChangeInstallationDirectory": true,
+    "perMachine": false,
     "createDesktopShortcut": true,
     "createStartMenuShortcut": true,
     "shortcutName": "X-Degan Rapor",

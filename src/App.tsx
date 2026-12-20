@@ -9,10 +9,12 @@ import {
   BookMarked,
   BookOpen,
   BookText,
+  Check,
   ChevronDown,
   ChevronLeft,
   ClipboardCheck,
   Contact,
+  Copy,
   Database,
   Download,
   FilePlus2,
@@ -20,18 +22,21 @@ import {
   GraduationCap,
   Heart,
   KeyRound,
+  Laptop,
   Layers,
   LayoutDashboard,
   Library,
   Link2,
   Menu,
   Settings,
+  ShieldCheck,
   Table2,
   Users,
   WifiOff,
   X,
 } from 'lucide-react';
 import { ActivationModal } from './components/ActivationModal';
+import { DesktopUpdateBanner } from './components/DesktopUpdateWidget';
 import { DonasiBannerCard, DonasiModal } from './components/DonasiModal';
 import { GeneratorKodeView } from './components/GeneratorKodeView';
 import {
@@ -160,6 +165,32 @@ export default function App() {
 
   const [openInputGroup, setOpenInputGroup] = useState(true);
   const [openKokurikulerGroup, setOpenKokurikulerGroup] = useState(true);
+  const [copiedDeviceId, setCopiedDeviceId] = useState(false);
+
+  const handleCopyDeviceId = async () => {
+    if (!deviceId) return;
+    try {
+      await navigator.clipboard.writeText(deviceId);
+      setCopiedDeviceId(true);
+      window.setTimeout(() => setCopiedDeviceId(false), 1800);
+    } catch {
+      try {
+        const textarea = document.createElement('textarea');
+        textarea.value = deviceId;
+        textarea.style.position = 'fixed';
+        textarea.style.opacity = '0';
+        document.body.appendChild(textarea);
+        textarea.focus();
+        textarea.select();
+        document.execCommand('copy');
+        document.body.removeChild(textarea);
+        setCopiedDeviceId(true);
+        window.setTimeout(() => setCopiedDeviceId(false), 1800);
+      } catch {
+        // Ignore clipboard errors
+      }
+    }
+  };
 
   const recordBackupDownloaded = () => {
     const now = Date.now();
@@ -825,6 +856,55 @@ export default function App() {
 
         {/* Bottom Profile & Quick Actions */}
         <div className="border-t border-white/10 bg-black/15 p-3.5 space-y-2.5">
+          {/* Device ID & License Card */}
+          <div className="rounded-xl border border-white/15 bg-white/10 p-2.5 space-y-1.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider text-blue-200/85">
+                <Laptop className="h-3 w-3 shrink-0" />
+                ID Device
+              </span>
+              <span
+                className={`text-[10px] font-semibold ${
+                  isDeviceActivated ? 'text-emerald-300' : 'text-amber-300'
+                }`}
+              >
+                {isOwnerFullAccess ? 'Pemilik' : isDeviceActivated ? 'Aktif' : 'Belum Aktif'}
+              </span>
+            </div>
+            <div className="flex items-center justify-between gap-1.5 rounded-lg bg-black/20 px-2 py-1.5">
+              <span
+                className="min-w-0 truncate font-mono text-[11px] font-bold tracking-wider text-white select-all"
+                title={deviceId}
+              >
+                {deviceId || 'Memuat...'}
+              </span>
+              <button
+                type="button"
+                onClick={handleCopyDeviceId}
+                disabled={!deviceId}
+                title="Salin ID Device"
+                aria-label="Salin ID Device"
+                className="inline-flex shrink-0 items-center justify-center rounded-md bg-white/15 p-1 text-white hover:bg-white/25 transition-colors disabled:opacity-50"
+              >
+                {copiedDeviceId ? (
+                  <Check className="h-3 w-3 text-emerald-300" />
+                ) : (
+                  <Copy className="h-3 w-3" />
+                )}
+              </button>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setActivationModalOpen(true);
+                setMobileMenuOpen(false);
+              }}
+              className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-white/10 px-2 py-1 text-[10.5px] font-medium text-blue-100 hover:bg-white/20 hover:text-white transition-colors"
+            >
+              <ShieldCheck className="h-3 w-3 shrink-0" />
+              {isDeviceActivated ? 'Lihat Status Lisensi' : 'Verifikasi / Aktivasi'}
+            </button>
+          </div>
           <div className="min-w-0 leading-snug">
             <p className="truncate text-[10.5px] text-blue-200/75">
               {snapshot.sekolah.namaSekolah} · {storageEngine}
@@ -949,6 +1029,7 @@ export default function App() {
         {/* Main Viewport */}
         <main className="flex-1 px-4 py-5 pb-24 sm:px-6 sm:py-6 sm:pb-24">
           <div className="mx-auto max-w-6xl space-y-5">
+            <DesktopUpdateBanner />
             {snapshot.siswa.length > 0 &&
               (lastBackupAt === 0 || Date.now() - lastBackupAt >= SEVEN_DAYS_MS) &&
               (backupDismissedAt === 0 || Date.now() - backupDismissedAt >= THREE_DAYS_MS) && (

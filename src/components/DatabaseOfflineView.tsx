@@ -6,6 +6,7 @@ import {
   validateImportedSnapshot,
 } from '../db/localDb';
 import type { ERaporDatabaseSnapshot } from '../types/erapor';
+import { DesktopUpdateCheckButton } from './DesktopUpdateWidget';
 import { KemdikdasmenRestoreCard } from './KemdikdasmenRestoreCard';
 
 interface DatabaseOfflineViewProps {
@@ -78,11 +79,14 @@ export function DatabaseOfflineView({
 
   return (
     <div className="space-y-6">
-      <div className="border-b border-slate-200 pb-5">
-        <h1 className="text-xl font-bold text-slate-900">Database Offline di PC</h1>
-        <p className="mt-1 text-sm text-slate-600">
-          Seluruh data sekolah, peserta didik, nilai, dan log sinkronisasi disimpan lokal di PC Anda menggunakan {storageEngine} tanpa bergantung pada server cloud.
-        </p>
+      <div className="flex flex-col gap-3 border-b border-slate-200 pb-5 sm:flex-row sm:items-end sm:justify-between">
+        <div>
+          <h1 className="text-xl font-bold text-slate-900">Database Offline di PC</h1>
+          <p className="mt-1 text-sm text-slate-600">
+            Seluruh data sekolah, peserta didik, nilai, dan log sinkronisasi disimpan lokal di PC Anda menggunakan {storageEngine} tanpa bergantung pada server cloud.
+          </p>
+        </div>
+        <DesktopUpdateCheckButton />
       </div>
 
       {notice && (
