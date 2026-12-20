@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { ArrowDown, ArrowUp, Pencil, Plus, Search, Trash2 } from 'lucide-react';
+import { ArrowDown, ArrowUp, Pencil, Plus, Search, Trash2, X } from 'lucide-react';
 import type { MataPelajaran } from '../types/erapor';
 
 interface MataPelajaranViewProps {
@@ -228,103 +228,125 @@ export function MataPelajaranView({
         )}
       </div>
 
-      {/* Add / Edit Form */}
+      {/* Add / Edit Modal Dialog */}
       {showForm && (
-        <form
-          onSubmit={handleSave}
-          className="rounded-lg border border-slate-300 bg-white p-6 shadow-xs space-y-4"
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4 backdrop-blur-[1px]"
+          onClick={() => setShowForm(false)}
         >
-          <h2 className="text-sm font-bold text-slate-900">
-            {editingId ? 'Ubah Data Mata Pelajaran' : 'Tambah Mata Pelajaran Baru'}
-          </h2>
-
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-12">
-            <div className="lg:col-span-2">
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Kode Mapel
-              </label>
-              <input
-                type="text"
-                required
-                value={kode}
-                onChange={(e) => setKode(e.target.value)}
-                placeholder="MTK"
-                className="w-full rounded border border-slate-300 px-3 py-2 font-mono text-sm uppercase focus:border-[#0f4494] focus:outline-none"
-              />
-            </div>
-
-            <div className="lg:col-span-5">
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Nama Mata Pelajaran
-              </label>
-              <input
-                type="text"
-                required
-                value={nama}
-                onChange={(e) => setNama(e.target.value)}
-                placeholder="Contoh: Bahasa Madura"
-                className="w-full rounded border border-slate-300 px-3 py-2 text-sm focus:border-[#0f4494] focus:outline-none"
-              />
-            </div>
-
-            <div className="lg:col-span-2">
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Kelompok
-              </label>
-              <select
-                value={kelompok}
-                onChange={(e) => setKelompok(e.target.value as 'Wajib' | 'Muatan Lokal')}
-                className="w-full rounded border border-slate-300 bg-white px-3 py-2 text-sm focus:border-[#0f4494] focus:outline-none"
+          <form
+            onSubmit={handleSave}
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-2xl rounded-2xl border border-slate-200 bg-white p-6 shadow-xl space-y-5"
+          >
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <div>
+                <h2 className="text-base font-bold text-slate-900">
+                  {editingId ? 'Ubah Data Mata Pelajaran' : 'Tambah Mata Pelajaran Baru'}
+                </h2>
+                <p className="mt-0.5 text-xs text-slate-500">
+                  Perubahan langsung tersimpan ke database offline dan tampil di rapor &amp; leger.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowForm(false)}
+                className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                aria-label="Tutup form"
               >
-                <option value="Wajib">Wajib</option>
-                <option value="Muatan Lokal">Muatan Lokal</option>
-              </select>
+                <X className="h-5 w-5" />
+              </button>
             </div>
 
-            <div className="lg:col-span-1">
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
-                KKTP
-              </label>
-              <input
-                type="number"
-                min={0}
-                max={100}
-                value={kktp}
-                onChange={(e) => setKktp(Number(e.target.value))}
-                className="w-full rounded border border-slate-300 px-2.5 py-2 font-mono text-sm focus:border-[#0f4494] focus:outline-none"
-              />
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Kode Mapel
+                </label>
+                <input
+                  type="text"
+                  required
+                  autoFocus
+                  value={kode}
+                  onChange={(e) => setKode(e.target.value)}
+                  placeholder="MTK"
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-sm uppercase focus:border-[#0f4494] focus:outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Kelompok
+                </label>
+                <select
+                  value={kelompok}
+                  onChange={(e) => setKelompok(e.target.value as 'Wajib' | 'Muatan Lokal')}
+                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-[#0f4494] focus:outline-none"
+                >
+                  <option value="Wajib">Wajib</option>
+                  <option value="Muatan Lokal">Muatan Lokal</option>
+                </select>
+              </div>
+
+              <div className="sm:col-span-2">
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Nama Mata Pelajaran
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={nama}
+                  onChange={(e) => setNama(e.target.value)}
+                  placeholder="Contoh: Bahasa Madura"
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-[#0f4494] focus:outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  KKTP (Batas Tuntas)
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  max={100}
+                  value={kktp}
+                  onChange={(e) => setKktp(Number(e.target.value))}
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-sm focus:border-[#0f4494] focus:outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Urutan Rapor
+                </label>
+                <input
+                  type="number"
+                  min={1}
+                  value={urutan}
+                  onChange={(e) => setUrutan(Number(e.target.value))}
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-sm focus:border-[#0f4494] focus:outline-none"
+                />
+              </div>
             </div>
 
-            <div className="lg:col-span-2">
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Urutan Rapor
-              </label>
-              <input
-                type="number"
-                min={1}
-                value={urutan}
-                onChange={(e) => setUrutan(Number(e.target.value))}
-                className="w-full rounded border border-slate-300 px-3 py-2 font-mono text-sm focus:border-[#0f4494] focus:outline-none"
-              />
+            <div className="flex justify-end gap-2 border-t border-slate-100 pt-4">
+              <button
+                type="button"
+                onClick={() => setShowForm(false)}
+                className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
+              >
+                Batal
+              </button>
+              <button
+                type="submit"
+                className="rounded-lg bg-[#0f4494] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0b3473]"
+              >
+                {editingId ? 'Simpan Perubahan' : 'Simpan Mata Pelajaran'}
+              </button>
             </div>
-          </div>
-
-          <div className="flex justify-end gap-2 border-t border-slate-200 pt-4">
-            <button
-              type="button"
-              onClick={() => setShowForm(false)}
-              className="rounded border border-slate-300 bg-white px-4 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
-            >
-              Batal
-            </button>
-            <button
-              type="submit"
-              className="rounded bg-[#0f4494] px-4 py-1.5 text-xs font-semibold text-white hover:bg-[#0b3473]"
-            >
-              Simpan Mata Pelajaran
-            </button>
-          </div>
-        </form>
+          </form>
+        </div>
       )}
 
       {/* Table */}
@@ -431,8 +453,9 @@ export function MataPelajaranView({
                       <button
                         type="button"
                         onClick={() => openEdit(m)}
-                        className="rounded p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-900"
+                        className="rounded p-1.5 text-slate-500 hover:bg-blue-50 hover:text-[#0f4494] transition-colors cursor-pointer"
                         title="Ubah mata pelajaran"
+                        aria-label={`Ubah ${m.nama}`}
                       >
                         <Pencil className="h-4 w-4" />
                       </button>
