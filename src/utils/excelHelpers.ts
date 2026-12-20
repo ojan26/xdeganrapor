@@ -417,8 +417,7 @@ export function downloadCatatanExcelTemplate(
   sekolah: SekolahInfo,
   kelas: Kelas,
   siswaInClass: Siswa[],
-  catatanList: CatatanSiswa[],
-  defaultKokurikulerTemplate: string
+  catatanList: CatatanSiswa[]
 ): void {
   const catatanById = new Map(catatanList.map((c) => [c.id, c]));
 
@@ -438,7 +437,6 @@ export function downloadCatatanExcelTemplate(
       Izin: cat?.izin ?? 0,
       Alpa: cat?.tanpaKeterangan ?? 0,
       'Status Kenaikan': cat?.statusNaikKelas ?? 'Proses Semester',
-      Kokurikuler: cat?.kokurikuler || defaultKokurikulerTemplate,
       'Ekskul 1': ek1?.nama ?? (idx === 0 && !cat ? 'Pramuka' : ''),
       'Keterangan Ekskul 1':
         ek1?.keterangan ??
@@ -464,7 +462,6 @@ export function downloadCatatanExcelTemplate(
       Izin: 0,
       Alpa: 0,
       'Status Kenaikan': 'Proses Semester',
-      Kokurikuler: defaultKokurikulerTemplate,
       'Ekskul 1': 'Pramuka',
       'Keterangan Ekskul 1':
         'Aktif dalam kegiatan, memiliki semangat yang baik dalam melakukan latihan kepramukaan.',
@@ -489,7 +486,6 @@ export function downloadCatatanExcelTemplate(
     { wch: 7 },
     { wch: 7 },
     { wch: 18 },
-    { wch: 50 },
     { wch: 18 },
     { wch: 40 },
     { wch: 18 },
@@ -504,7 +500,6 @@ export function downloadCatatanExcelTemplate(
     { Kolom: 'NISN / NIS / Nama Siswa', Keterangan: 'Dipakai untuk mencocokkan data siswa otomatis. Jangan ubah ketiga kolom ini.' },
     { Kolom: 'Sakit / Izin / Alpa', Keterangan: 'Isi angka bulat 0 atau lebih (jumlah hari ketidakhadiran).' },
     { Kolom: 'Status Kenaikan', Keterangan: 'Pilihan: Proses Semester, Naik Kelas, Tinggal Kelas, atau Lulus.' },
-    { Kolom: 'Kokurikuler', Keterangan: 'Deskripsi capaian penguatan profil lulusan / kegiatan kokurikuler.' },
     { Kolom: 'Ekskul 1..3 & Keterangan Ekskul 1..3', Keterangan: 'Kosongkan jika siswa tidak mengikuti. Dapat juga menambah kolom Ekskul 4 / 5 bila perlu.' },
     { Kolom: 'Catatan Wali Kelas', Keterangan: 'Pesan motivasi/evaluasi wali kelas untuk ditampilkan pada rapor.' },
     { Kolom: 'Tanggapan Orang Tua', Keterangan: 'Opsional. Kosongkan bila ingin ditulis tangan saat pembagian rapor.' },
@@ -517,7 +512,7 @@ export function downloadCatatanExcelTemplate(
   XLSX.utils.book_append_sheet(wb, ws, safeSheet || 'Catatan');
   XLSX.utils.book_append_sheet(wb, wsGuide, 'Petunjuk');
 
-  const safeFile = `Template_Kokurikuler_Ekskul_Absensi_${kelas.nama.replace(/\s+/g, '_')}.xlsx`;
+  const safeFile = `Template_Ekskul_Absensi_Catatan_${kelas.nama.replace(/\s+/g, '_')}.xlsx`;
   XLSX.writeFile(wb, safeFile);
 }
 
@@ -643,6 +638,7 @@ export async function importCatatanFromExcelFile(
       tanpaKeterangan,
       ekskul: sheetHasEkskulCols ? parsedEkskul : existing?.ekskul ?? [],
       kokurikuler,
+      kokurikulerDetail: existing?.kokurikulerDetail,
       catatanWaliKelas,
       tanggapanOrangTua,
       statusNaikKelas,

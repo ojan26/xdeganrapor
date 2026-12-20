@@ -8,8 +8,11 @@
     "start": "node server.ts",
     "build": "vite build",
     "preview": "vite preview",
-    "clean": "rm -rf dist server.js",
-    "lint": "tsc --noEmit"
+    "clean": "rm -rf dist server.js release",
+    "lint": "tsc --noEmit",
+    "desktop:dev": "npm run build && electron electron/main.cjs",
+    "desktop:msi": "npm run build && electron-builder --config electron-builder.json --win msi",
+    "desktop:exe": "npm run build && electron-builder --config electron-builder.json --win nsis"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",

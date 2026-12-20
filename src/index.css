@@ -64,4 +64,33 @@
     page-break-after: always;
     break-after: page;
   }
+
+  .print-leger-sheet {
+    page: leger;
+    box-shadow: none !important;
+    border: none !important;
+    margin: 0 !important;
+    padding: 8mm 10mm !important;
+    width: 100% !important;
+    max-width: none !important;
+    box-sizing: border-box !important;
+  }
+
+  .print-leger-sheet .overflow-x-auto {
+    overflow: visible !important;
+  }
+
+  .print-leger-sheet table {
+    font-size: 8.5px !important;
+  }
+
+  .print-leger-sheet th,
+  .print-leger-sheet td {
+    padding: 2px 3px !important;
+  }
+}
+
+@page leger {
+  size: A4 landscape;
+  margin: 0;
 }

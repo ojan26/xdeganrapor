@@ -4,7 +4,6 @@ import {
   CheckCircle2,
   Download,
   Plus,
-  Sparkles,
   Trash2,
   Upload,
 } from 'lucide-react';
@@ -30,9 +29,6 @@ interface AbsensiEkskulViewProps {
   onSelectKelas: (id: string) => void;
   onSaveCatatanList: (next: CatatanSiswa[]) => void;
 }
-
-const DEFAULT_KOKURIKULER_TEMPLATE =
-  'Pada semester ini, ananda menunjukkan capaian yang baik dalam penguatan profil lulusan, yang ditunjukkan melalui kegiatan kokurikuler Pohon Persahabatan. Pada dimensi keimanan dan ketakwaan terhadap Tuhan Yang Maha Esa, ananda cakap dalam subdimensi hubungan dengan Tuhan Yang Maha Esa. Pada dimensi komunikasi, ananda cakap dalam subdimensi berbicara.';
 
 export function AbsensiEkskulView({
   sekolah,
@@ -117,34 +113,13 @@ export function AbsensiEkskulView({
     });
   };
 
-  const handleFillKokurikulerClass = () => {
-    const nextMap = new Map(catatanList.map((c) => [c.id, c]));
-    const now = new Date().toISOString();
-    for (const s of studentsInClass) {
-      const current = getOrCreateCatatan(s.id);
-      if (!current.kokurikuler || !current.kokurikuler.trim()) {
-        nextMap.set(current.id, {
-          ...current,
-          kokurikuler: DEFAULT_KOKURIKULER_TEMPLATE,
-          updatedAt: now,
-        });
-      }
-    }
-    onSaveCatatanList(Array.from(nextMap.values()));
-    setNotice({
-      type: 'ok',
-      text: `Template kokurikuler berhasil diisikan ke siswa yang masih kosong di ${activeKelas?.nama ?? 'kelas ini'}.`,
-    });
-  };
-
   const handleDownloadTemplate = () => {
     if (!activeKelas) return;
     downloadCatatanExcelTemplate(
       sekolah,
       activeKelas,
       studentsInClass,
-      catatanList,
-      DEFAULT_KOKURIKULER_TEMPLATE
+      catatanList
     );
     setNotice({
       type: 'ok',
@@ -177,7 +152,7 @@ export function AbsensiEkskulView({
           skipped > 0 ? ` (${skipped} baris dilewati karena siswa tidak ditemukan)` : '';
         setNotice({
           type: 'ok',
-          text: `Berhasil mengimpor data Kokurikuler, Ekskul, Absensi & Catatan untuk ${imported} siswa${skippedMsg}.`,
+          text: `Berhasil mengimpor data Ekskul, Absensi & Catatan untuk ${imported} siswa${skippedMsg}.`,
         });
       }
     } catch {
@@ -204,7 +179,7 @@ export function AbsensiEkskulView({
         <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
           <div>
             <h1 className="text-xl font-bold text-slate-900">
-              Kokurikuler, Ekstrakurikuler, Absensi &amp; Catatan
+              Ekstrakurikuler, Absensi &amp; Catatan
             </h1>
             <p className="mt-1 text-xs sm:text-sm text-slate-600">
               Semester {sekolah.semester} · Tahun Ajaran {sekolah.tahunAjaran} · {studentsInClass.length} siswa di {activeKelas.nama}
@@ -254,19 +229,10 @@ export function AbsensiEkskulView({
             onChange={handleImportFile}
             className="hidden"
           />
-
-          <button
-            type="button"
-            onClick={handleFillKokurikulerClass}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition-colors whitespace-nowrap"
-          >
-            <Sparkles className="h-3.5 w-3.5 text-[#0f4494]" />
-            Isi Template Kokurikuler Kosong
-          </button>
         </div>
 
         <p className="text-[11.5px] text-slate-500">
-          Template Excel otomatis memuat daftar siswa &amp; data yang sudah tersimpan (kolom <strong>Sakit, Izin, Alpa, Status Kenaikan, Kokurikuler, Ekskul 1–3, Catatan Wali Kelas, Tanggapan Orang Tua</strong>). Edit di Excel lalu impor kembali sekaligus satu kelas.
+          Template Excel otomatis memuat daftar siswa &amp; data yang sudah tersimpan (kolom <strong>Sakit, Izin, Alpa, Status Kenaikan, Ekskul 1–3, Catatan Wali Kelas, Tanggapan Orang Tua</strong>). Edit di Excel lalu impor kembali sekaligus satu kelas.
         </p>
 
         {notice && (
@@ -357,31 +323,6 @@ export function AbsensiEkskulView({
                     <option value="Lulus">Lulus</option>
                   </select>
                 </div>
-              </div>
-
-              {/* Kokurikuler */}
-              <div>
-                <div className="flex items-center justify-between mb-1">
-                  <label className="block text-xs font-medium text-slate-700">
-                    Kokurikuler (Penguatan Profil Lulusan)
-                  </label>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      upsertCatatan({ ...cat, kokurikuler: DEFAULT_KOKURIKULER_TEMPLATE })
-                    }
-                    className="text-xs font-semibold text-[#0f4494] hover:underline"
-                  >
-                    Gunakan Template
-                  </button>
-                </div>
-                <textarea
-                  rows={3}
-                  value={cat.kokurikuler ?? ''}
-                  onChange={(e) => upsertCatatan({ ...cat, kokurikuler: e.target.value })}
-                  placeholder="Pada semester ini, ananda menunjukkan capaian yang baik dalam penguatan profil lulusan..."
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs text-slate-900 focus:border-[#0f4494] focus:outline-none"
-                />
               </div>
 
               {/* Ekstrakurikuler */}

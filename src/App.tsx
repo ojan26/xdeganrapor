@@ -24,6 +24,7 @@ import {
   Link2,
   Menu,
   Settings,
+  Table2,
   Users,
   WifiOff,
   X,
@@ -39,10 +40,12 @@ import { WhatsAppFloatingWidget } from './components/WhatsAppChatButton';
 import { usePWAInstall } from './hooks/usePWAInstall';
 import { AbsensiEkskulView } from './components/AbsensiEkskulView';
 import { CetakCoverView } from './components/CetakCoverView';
+import { CetakLegerView } from './components/CetakLegerView';
 import { CetakRaporView } from './components/CetakRaporView';
 import { DapodikView } from './components/DapodikView';
 import { DatabaseOfflineView } from './components/DatabaseOfflineView';
 import { ImportNilaiView } from './components/ImportNilaiView';
+import { KokurikulerView } from './components/KokurikulerView';
 import { MataPelajaranView } from './components/MataPelajaranView';
 import {
   CekPenilaianView,
@@ -84,12 +87,16 @@ const TAB_LABELS: Record<ActiveTab, string> = {
   nilai: 'Input Nilai Rapor',
   import_nilai: 'Import Nilai Rapor',
   nilai_tersimpan: 'Nilai Tersimpan',
-  ekskul: 'Kokurikuler, Ekskul & Absensi',
+  kokurikuler_input: 'Input Nilai Kokurikuler',
+  kokurikuler_import: 'Import Nilai Kokurikuler',
+  kokurikuler_deskripsi: 'Deskripsi Kokurikuler',
+  ekskul: 'Ekskul, Absensi & Catatan',
   cek_penilaian: 'Cek Penilaian',
-  absensi: 'Kokurikuler, Ekskul & Absensi',
+  absensi: 'Ekskul, Absensi & Catatan',
   cek_penilaian_kelas: 'Cek Penilaian Kelas',
   perkembangan_nilai: 'Perkembangan Nilai',
   cetak_cover: 'Cover & Pelengkap',
+  cetak_leger: 'Cetak Leger',
   cetak: 'Cetak Rapor PDF',
   dapodik: 'Koneksi Dapodik',
   database: 'Database Offline',
@@ -108,6 +115,7 @@ export default function App() {
   const pwa = usePWAInstall();
 
   const [openInputGroup, setOpenInputGroup] = useState(true);
+  const [openKokurikulerGroup, setOpenKokurikulerGroup] = useState(true);
 
   useEffect(() => {
     let mounted = true;
@@ -186,6 +194,13 @@ export default function App() {
       setSelectedKelasId(snapshot.kelas[0].id);
     }
     if (tab === 'nilai' || tab === 'import_nilai') setOpenInputGroup(true);
+    if (
+      tab === 'kokurikuler_input' ||
+      tab === 'kokurikuler_import' ||
+      tab === 'kokurikuler_deskripsi'
+    ) {
+      setOpenKokurikulerGroup(true);
+    }
     setActiveTab(tab);
     setMobileMenuOpen(false);
   };
@@ -202,6 +217,10 @@ export default function App() {
   }
 
   const isInputGroupActive = activeTab === 'nilai' || activeTab === 'import_nilai';
+  const isKokurikulerGroupActive =
+    activeTab === 'kokurikuler_input' ||
+    activeTab === 'kokurikuler_import' ||
+    activeTab === 'kokurikuler_deskripsi';
 
   const simpleItemClass = (active: boolean) =>
     `flex w-full items-center justify-between rounded-xl px-3.5 py-2.5 text-left text-[13.5px] transition-all whitespace-nowrap ${
@@ -338,7 +357,7 @@ export default function App() {
           >
             <span className="flex items-center gap-3 min-w-0">
               <ClipboardCheck className="h-4 w-4 shrink-0" />
-              <span className="truncate">Kokurikuler, Ekskul &amp; Absensi</span>
+              <span className="truncate">Ekskul &amp; Absensi</span>
             </span>
           </button>
 
@@ -415,6 +434,54 @@ export default function App() {
             </span>
           </button>
 
+          {/* Expandable Nilai Kokurikuler */}
+          <div className="pt-0.5">
+            <button
+              type="button"
+              onClick={() => setOpenKokurikulerGroup((v) => !v)}
+              className={groupParentClass(isKokurikulerGroupActive, openKokurikulerGroup)}
+            >
+              <span className="flex items-center gap-3 min-w-0">
+                <ClipboardCheck className="h-4 w-4 shrink-0" />
+                <span className="truncate">Nilai Kokurikuler</span>
+              </span>
+              {openKokurikulerGroup ? (
+                <ChevronDown className="h-3.5 w-3.5 shrink-0 opacity-80" />
+              ) : (
+                <ChevronLeft className="h-3.5 w-3.5 shrink-0 opacity-70" />
+              )}
+            </button>
+
+            {openKokurikulerGroup && (
+              <div className="mt-1 space-y-0.5 rounded-xl bg-black/15 p-1">
+                <button
+                  type="button"
+                  onClick={() => handleNavigate('kokurikuler_input')}
+                  className={subItemClass(activeTab === 'kokurikuler_input')}
+                >
+                  <ArrowRight className="h-3.5 w-3.5 shrink-0 opacity-80" />
+                  <span className="truncate">Input Nilai Kokurikuler</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleNavigate('kokurikuler_import')}
+                  className={subItemClass(activeTab === 'kokurikuler_import')}
+                >
+                  <ArrowRight className="h-3.5 w-3.5 shrink-0 opacity-80" />
+                  <span className="truncate">Import Nilai Kokurikuler</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleNavigate('kokurikuler_deskripsi')}
+                  className={subItemClass(activeTab === 'kokurikuler_deskripsi')}
+                >
+                  <ArrowRight className="h-3.5 w-3.5 shrink-0 opacity-80" />
+                  <span className="truncate">Deskripsi Kokurikuler</span>
+                </button>
+              </div>
+            )}
+          </div>
+
           <button
             type="button"
             onClick={() => handleNavigate('cek_penilaian')}
@@ -461,6 +528,17 @@ export default function App() {
             <span className="flex items-center gap-3 min-w-0">
               <BookOpen className="h-4 w-4 shrink-0" />
               <span className="truncate">Cover &amp; Pelengkap</span>
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => handleNavigate('cetak_leger')}
+            className={simpleItemClass(activeTab === 'cetak_leger')}
+          >
+            <span className="flex items-center gap-3 min-w-0">
+              <Table2 className="h-4 w-4 shrink-0" />
+              <span className="truncate">Cetak Leger</span>
             </span>
           </button>
 
@@ -732,6 +810,38 @@ export default function App() {
               />
             )}
 
+            {(activeTab === 'kokurikuler_input' ||
+              activeTab === 'kokurikuler_import' ||
+              activeTab === 'kokurikuler_deskripsi') && (
+              <KokurikulerView
+                mode={
+                  activeTab === 'kokurikuler_input'
+                    ? 'input'
+                    : activeTab === 'kokurikuler_import'
+                    ? 'import'
+                    : 'deskripsi'
+                }
+                sekolah={snapshot.sekolah}
+                kelasList={snapshot.kelas}
+                siswaList={snapshot.siswa}
+                catatanList={snapshot.catatan}
+                selectedKelasId={effectiveKelasId}
+                onSelectKelas={setSelectedKelasId}
+                onSaveCatatanList={(catatan: CatatanSiswa[]) =>
+                  persistSnapshot({ ...snapshot, catatan })
+                }
+                onNavigateMode={(nextMode) =>
+                  handleNavigate(
+                    nextMode === 'input'
+                      ? 'kokurikuler_input'
+                      : nextMode === 'import'
+                      ? 'kokurikuler_import'
+                      : 'kokurikuler_deskripsi'
+                  )
+                }
+              />
+            )}
+
             {(activeTab === 'absensi' || activeTab === 'ekskul') && (
               <AbsensiEkskulView
                 sekolah={snapshot.sekolah}
@@ -797,6 +907,19 @@ export default function App() {
                     sekolah,
                   })
                 }
+              />
+            )}
+
+            {activeTab === 'cetak_leger' && (
+              <CetakLegerView
+                sekolah={snapshot.sekolah}
+                kelasList={snapshot.kelas}
+                siswaList={snapshot.siswa}
+                mapelList={snapshot.mapel}
+                nilaiList={snapshot.nilai}
+                catatanList={snapshot.catatan}
+                selectedKelasId={effectiveKelasId}
+                onSelectKelas={setSelectedKelasId}
               />
             )}
 

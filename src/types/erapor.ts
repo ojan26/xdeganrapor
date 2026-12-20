@@ -112,6 +112,14 @@ export interface EkskulItem {
   keterangan: string;
 }
 
+export type KokurikulerPredikat = 'SB' | 'B' | 'C' | 'PB';
+
+export interface KokurikulerDetail {
+  kegiatan: string;
+  dimensiAktif: string[];
+  nilaiDimensi: Record<string, KokurikulerPredikat>;
+}
+
 export interface CatatanSiswa {
   id: string;
   siswaId: string;
@@ -122,6 +130,7 @@ export interface CatatanSiswa {
   tanpaKeterangan: number;
   ekskul: EkskulItem[];
   kokurikuler?: string;
+  kokurikulerDetail?: KokurikulerDetail;
   catatanWaliKelas: string;
   tanggapanOrangTua?: string;
   statusNaikKelas: 'Proses Semester' | 'Naik Kelas' | 'Tinggal Kelas' | 'Lulus';
@@ -173,12 +182,16 @@ export type ActiveTab =
   | 'nilai'
   | 'import_nilai'
   | 'nilai_tersimpan'
+  | 'kokurikuler_input'
+  | 'kokurikuler_import'
+  | 'kokurikuler_deskripsi'
   | 'ekskul'
   | 'cek_penilaian'
   | 'absensi'
   | 'cek_penilaian_kelas'
   | 'perkembangan_nilai'
   | 'cetak_cover'
+  | 'cetak_leger'
   | 'cetak'
   | 'dapodik'
   | 'database';
