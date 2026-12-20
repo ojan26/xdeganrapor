@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Check, Pencil, Plus, Save, Trash2, Users } from 'lucide-react';
+import { Pencil, Plus, Save, Trash2 } from 'lucide-react';
 import type {
   Kelas,
   KurikulumType,
@@ -24,8 +24,6 @@ export function SekolahKelasView({
   sekolah,
   kelasList,
   mapelList,
-  selectedKelasId,
-  onSelectKelas,
   onSaveSekolah,
   onSaveKelasList,
   onSaveMapelList,
@@ -37,11 +35,6 @@ export function SekolahKelasView({
   useEffect(() => {
     setFormSekolah(sekolah);
   }, [sekolah]);
-
-  // Quick multi-kelas state inside Profile tab
-  const [quickKelasNama, setQuickKelasNama] = useState('');
-  const [quickKelasTingkat, setQuickKelasTingkat] = useState<number>(1);
-  const [showQuickAddKelas, setShowQuickAddKelas] = useState(false);
 
   // Kelas editor state
   const [editingKelasId, setEditingKelasId] = useState<string | null>(null);
@@ -69,76 +62,7 @@ export function SekolahKelasView({
   const handleSekolahSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     onSaveSekolah(formSekolah);
-    flashNotice('Profil sekolah, data kepala sekolah, dan data wali kelas berhasil disimpan.');
-  };
-
-  const handleApplyWaliToAll = () => {
-    const nama = (formSekolah.waliKelasUtama || '').trim();
-    const nip = (formSekolah.nipWaliKelasUtama || '').trim();
-    if (!nama) {
-      flashNotice('Isi Nama Wali Kelas Utama terlebih dahulu sebelum diterapkan.');
-      return;
-    }
-    onSaveSekolah(formSekolah);
-    onSaveKelasList(
-      kelasList.map((k) => ({
-        ...k,
-        waliKelas: nama,
-        nipWaliKelas: nip,
-      }))
-    );
-    flashNotice(`Data wali kelas "${nama}" diterapkan ke ${kelasList.length} kelas.`);
-  };
-
-  const handleInlineUpdateKelasWali = (
-    kelasId: string,
-    field: 'waliKelas' | 'nipWaliKelas',
-    value: string
-  ) => {
-    onSaveKelasList(
-      kelasList.map((k) => (k.id === kelasId ? { ...k, [field]: value } : k))
-    );
-  };
-
-  const handleQuickAddKelas = () => {
-    const nama = quickKelasNama.trim() || `Kelas ${quickKelasTingkat}`;
-    const newKelas: Kelas = {
-      id: `kls-${Date.now()}`,
-      nama,
-      tingkat: quickKelasTingkat,
-      fase: getFaseByTingkat(quickKelasTingkat),
-      waliKelas: (formSekolah.waliKelasUtama || '').trim() || '-',
-      nipWaliKelas: (formSekolah.nipWaliKelasUtama || '').trim(),
-    };
-    onSaveKelasList([...kelasList, newKelas]);
-    setQuickKelasNama('');
-    setShowQuickAddKelas(false);
-    flashNotice(`Kelas "${nama}" berhasil ditambahkan.`);
-  };
-
-  const handleCreateAllClasses1To6 = () => {
-    const existingTingkat = new Set(kelasList.map((k) => k.tingkat));
-    const waliDefault = (formSekolah.waliKelasUtama || '').trim() || '-';
-    const nipDefault = (formSekolah.nipWaliKelasUtama || '').trim();
-    const additions: Kelas[] = [];
-    for (let t = 1; t <= 6; t++) {
-      if (!existingTingkat.has(t)) {
-        additions.push({
-          id: `kls-${t}-${Date.now()}`,
-          nama: `Kelas ${t}`,
-          tingkat: t,
-          fase: getFaseByTingkat(t),
-          waliKelas: waliDefault,
-          nipWaliKelas: nipDefault,
-        });
-      }
-    }
-    if (additions.length === 0) {
-      flashNotice('Semua tingkat Kelas 1 s.d. Kelas 6 sudah tersedia.');
-      return;
-    }
-    onSaveKelasList([...kelasList, ...additions].sort((a, b) => a.tingkat - b.tingkat));
-    flashNotice(`Berhasil menambahkan ${additions.length} kelas baru (multi-kelas siap digunakan).`);
+    flashNotice('Profil sekolah dan data kepala sekolah berhasil disimpan.');
   };
 
   const openNewKelas = () => {
@@ -529,200 +453,6 @@ export function SekolahKelasView({
             </div>
           </div>
 
-          {/* Card 3: Data Wali Kelas & Pengaturan Multi-Kelas */}
-          <div className="rounded-2xl border border-blue-200 bg-white p-6 shadow-xs space-y-5">
-            <div className="flex flex-col gap-3 border-b border-slate-200 pb-4 lg:flex-row lg:items-center lg:justify-between">
-              <div className="flex items-start gap-3">
-                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-[#0f4494]">
-                  <Users className="h-5 w-5" />
-                </div>
-                <div>
-                  <h2 className="text-sm font-bold text-slate-900">
-                    Data Wali Kelas &amp; Pengelolaan Multi-Kelas
-                  </h2>
-                  <p className="text-xs text-slate-500">
-                    Satu guru/operator dapat mengelola beberapa kelas sekaligus. Isi wali kelas utama untuk diterapkan ke semua kelas, atau ubah nama wali kelas per rombel di bawah.
-                  </p>
-                </div>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-2 shrink-0">
-                <button
-                  type="button"
-                  onClick={handleCreateAllClasses1To6}
-                  className="rounded-lg border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-semibold text-[#0f4494] hover:bg-blue-100 whitespace-nowrap"
-                >
-                  + Paket Kelas 1–6
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setShowQuickAddKelas((v) => !v)}
-                  className="inline-flex items-center gap-1 rounded-lg bg-[#0f4494] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#0b3473] whitespace-nowrap"
-                >
-                  <Plus className="h-3.5 w-3.5" />
-                  Tambah Kelas
-                </button>
-              </div>
-            </div>
-
-            {/* Wali Kelas Utama */}
-            <div className="grid grid-cols-1 gap-4 items-end md:grid-cols-[1.2fr_1fr_auto] rounded-xl border border-slate-200 bg-slate-50/70 p-4">
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                  Nama Wali Kelas / Guru Utama
-                </label>
-                <input
-                  type="text"
-                  value={formSekolah.waliKelasUtama || ''}
-                  onChange={(e) => setFormSekolah({ ...formSekolah, waliKelasUtama: e.target.value })}
-                  placeholder="Contoh: Homsiatul Falah, S.Pd"
-                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-[#0f4494] focus:outline-none"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                  NIP Wali Kelas Utama
-                </label>
-                <input
-                  type="text"
-                  value={formSekolah.nipWaliKelasUtama || ''}
-                  onChange={(e) => setFormSekolah({ ...formSekolah, nipWaliKelasUtama: e.target.value })}
-                  placeholder="198310112021212003"
-                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 font-mono text-sm text-slate-900 focus:border-[#0f4494] focus:outline-none"
-                />
-              </div>
-              <button
-                type="button"
-                onClick={handleApplyWaliToAll}
-                className="rounded-lg border border-[#0f4494] bg-white px-3.5 py-2 text-xs font-semibold text-[#0f4494] hover:bg-blue-50 whitespace-nowrap"
-              >
-                Terapkan ke Semua Kelas
-              </button>
-            </div>
-
-            {showQuickAddKelas && (
-              <div className="flex flex-col gap-3 rounded-xl border border-blue-200 bg-blue-50/50 p-4 sm:flex-row sm:items-end">
-                <div className="flex-1">
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Nama Kelas Baru
-                  </label>
-                  <input
-                    type="text"
-                    value={quickKelasNama}
-                    onChange={(e) => setQuickKelasNama(e.target.value)}
-                    placeholder={`Contoh: Kelas ${quickKelasTingkat}`}
-                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
-                  />
-                </div>
-                <div className="sm:w-44">
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Tingkat SD
-                  </label>
-                  <select
-                    value={quickKelasTingkat}
-                    onChange={(e) => setQuickKelasTingkat(Number(e.target.value))}
-                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
-                  >
-                    {[1, 2, 3, 4, 5, 6].map((t) => (
-                      <option key={t} value={t}>
-                        Kelas {t} (Fase {getFaseByTingkat(t)})
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={handleQuickAddKelas}
-                    className="rounded-lg bg-[#0f4494] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0b3473]"
-                  >
-                    Simpan
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setShowQuickAddKelas(false)}
-                    className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700"
-                  >
-                    Batal
-                  </button>
-                </div>
-              </div>
-            )}
-
-            {/* Table of all classes with inline editable Wali Kelas */}
-            <div className="overflow-x-auto rounded-xl border border-slate-200">
-              <table className="w-full min-w-[680px] text-left text-xs">
-                <thead className="bg-[#0f4494] text-white">
-                  <tr>
-                    <th className="px-4 py-2.5 font-semibold">Kelas / Rombel</th>
-                    <th className="px-3 py-2.5 font-semibold">Tingkat / Fase</th>
-                    <th className="px-3 py-2.5 font-semibold">Nama Wali Kelas</th>
-                    <th className="px-3 py-2.5 font-semibold">NIP Wali Kelas</th>
-                    <th className="px-4 py-2.5 text-center font-semibold">Kelas Aktif</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-200">
-                  {kelasList.map((k) => {
-                    const isActive = selectedKelasId === k.id;
-                    return (
-                      <tr key={k.id} className={isActive ? 'bg-blue-50/40' : 'hover:bg-slate-50'}>
-                        <td className="px-4 py-2.5 font-semibold text-slate-900">{k.nama}</td>
-                        <td className="px-3 py-2.5 text-slate-600 whitespace-nowrap">
-                          Kelas {k.tingkat} · Fase {k.fase}
-                        </td>
-                        <td className="px-3 py-2">
-                          <input
-                            type="text"
-                            value={k.waliKelas}
-                            onChange={(e) =>
-                              handleInlineUpdateKelasWali(k.id, 'waliKelas', e.target.value)
-                            }
-                            placeholder="Nama wali kelas"
-                            className="w-full rounded border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900 focus:border-[#0f4494] focus:outline-none"
-                          />
-                        </td>
-                        <td className="px-3 py-2">
-                          <input
-                            type="text"
-                            value={k.nipWaliKelas}
-                            onChange={(e) =>
-                              handleInlineUpdateKelasWali(k.id, 'nipWaliKelas', e.target.value)
-                            }
-                            placeholder="NIP"
-                            className="w-full rounded border border-slate-300 bg-white px-2.5 py-1.5 font-mono text-xs text-slate-900 focus:border-[#0f4494] focus:outline-none"
-                          />
-                        </td>
-                        <td className="px-4 py-2.5 text-center">
-                          {onSelectKelas && (
-                            <button
-                              type="button"
-                              onClick={() => onSelectKelas(k.id)}
-                              className={`inline-flex items-center gap-1 rounded-full px-3 py-1 text-[11px] font-semibold transition-colors whitespace-nowrap ${
-                                isActive
-                                  ? 'bg-[#0b9669] text-white'
-                                  : 'border border-slate-300 bg-white text-slate-700 hover:border-[#0f4494] hover:text-[#0f4494]'
-                              }`}
-                            >
-                              {isActive && <Check className="h-3 w-3" />}
-                              {isActive ? 'Aktif' : 'Pilih'}
-                            </button>
-                          )}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                  {kelasList.length === 0 && (
-                    <tr>
-                      <td colSpan={5} className="px-4 py-8 text-center text-slate-500">
-                        Belum ada kelas. Klik &ldquo;+ Paket Kelas 1–6&rdquo; atau &ldquo;Tambah Kelas&rdquo; untuk memulai.
-                      </td>
-                    </tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
-          </div>
-
           {/* Save Bar */}
           <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-slate-200 bg-white px-6 py-4 shadow-xs">
             <p className="text-xs font-medium text-emerald-700">{savedNotice ?? ''}</p>
@@ -731,7 +461,7 @@ export function SekolahKelasView({
               className="inline-flex items-center gap-2 rounded-xl bg-[#0f4494] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#0b3473] whitespace-nowrap"
             >
               <Save className="h-4 w-4" />
-              Simpan Profil Sekolah &amp; Wali Kelas
+              Simpan Profil Sekolah
             </button>
           </div>
         </form>

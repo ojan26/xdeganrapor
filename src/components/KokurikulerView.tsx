@@ -1,13 +1,21 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
+  BookOpen,
   CheckCircle2,
+  CheckSquare,
+  ChevronDown,
+  ChevronUp,
   ClipboardCheck,
   Download,
   FileSpreadsheet,
+  Plus,
   Search,
   Sparkles,
+  Trash2,
   Upload,
+  Wand2,
+  X,
 } from 'lucide-react';
 import type {
   CatatanSiswa,
@@ -17,6 +25,12 @@ import type {
   SekolahInfo,
   Siswa,
 } from '../types/erapor';
+import {
+  KOKURIKULER_BANK_SD,
+  KOKURIKULER_KATEGORI_LIST,
+  type KokurikulerKategori,
+  type KokurikulerKegiatanRef,
+} from '../data/kokurikulerBankSd';
 import { buildCatatanId } from '../utils/gradeHelpers';
 import {
   DEFAULT_DIMENSI_AKTIF,
@@ -29,6 +43,75 @@ import {
   getOverallPredikat,
   importKokurikulerFromExcelFile,
 } from '../utils/kokurikulerHelpers';
+
+const STORAGE_KEY_CHECKED = 'erapor_kokurikuler_checked_v1';
+const STORAGE_KEY_CUSTOM = 'erapor_kokurikuler_custom_v1';
+
+const DIMENSI_KODE_MAP = new Map(KOKURIKULER_DIMENSI_LIST.map((d) => [d.id, d.kode]));
+
+function readCheckedMap(): Record<string, string[]> {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY_CHECKED);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function saveCheckedForKelas(kelasId: string, ids: string[]): void {
+  try {
+    const map = readCheckedMap();
+    map[kelasId] = ids;
+    localStorage.setItem(STORAGE_KEY_CHECKED, JSON.stringify(map));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+function readCustomKegiatanList(): KokurikulerKegiatanRef[] {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY_CUSTOM);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveCustomKegiatanList(items: KokurikulerKegiatanRef[]): void {
+  try {
+    localStorage.setItem(STORAGE_KEY_CUSTOM, JSON.stringify(items));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+function inferCheckedIdsFromTema(
+  tema: string,
+  tingkat: number,
+  bank: KokurikulerKegiatanRef[]
+): string[] {
+  const parts = tema
+    .split(',')
+    .map((p) => p.trim().toLowerCase())
+    .filter(Boolean);
+  if (parts.length === 0) return [];
+  const matched: string[] = [];
+  for (const part of parts) {
+    const exactSameGrade = bank.find(
+      (item) => item.tingkat === tingkat && item.judul.trim().toLowerCase() === part
+    );
+    const exactAnyGrade = bank.find((item) => item.judul.trim().toLowerCase() === part);
+    const hit = exactSameGrade ?? exactAnyGrade;
+    if (hit && !matched.includes(hit.id)) {
+      matched.push(hit.id);
+    }
+  }
+  return matched;
+}
 
 export type KokurikulerMode = 'input' | 'import' | 'deskripsi';
 
@@ -87,9 +170,50 @@ export function KokurikulerView({
   const [kegiatanTema, setKegiatanTema] = useState<string>(initialConfig.kegiatan);
   const [dimensiAktif, setDimensiAktif] = useState<string[]>(initialConfig.dimensiAktif);
 
+  // Bank kegiatan kokurikuler (mode centang)
+  const [customKegiatanList, setCustomKegiatanList] = useState<KokurikulerKegiatanRef[]>(() =>
+    readCustomKegiatanList()
+  );
+  const allKegiatanBank = useMemo(
+    () => [...customKegiatanList, ...KOKURIKULER_BANK_SD],
+    [customKegiatanList]
+  );
+
+  const [checkedKegiatanIds, setCheckedKegiatanIds] = useState<string[]>(() => {
+    if (!activeKelas) return [];
+    const saved = readCheckedMap()[activeKelas.id];
+    const bank = [...readCustomKegiatanList(), ...KOKURIKULER_BANK_SD];
+    if (Array.isArray(saved)) {
+      const validSet = new Set(bank.map((i) => i.id));
+      return saved.filter((id) => validSet.has(id));
+    }
+    return inferCheckedIdsFromTema(initialConfig.kegiatan, activeKelas.tingkat, bank);
+  });
+
+  const [showKegiatanBank, setShowKegiatanBank] = useState<boolean>(true);
+  const [showAllKelasBank, setShowAllKelasBank] = useState<boolean>(false);
+  const [kegiatanKategoriFilter, setKegiatanKategoriFilter] = useState<'all' | KokurikulerKategori>(
+    'all'
+  );
+  const [kegiatanSearch, setKegiatanSearch] = useState<string>('');
+  const [newCustomJudul, setNewCustomJudul] = useState<string>('');
+  const [newCustomKategori, setNewCustomKategori] = useState<KokurikulerKategori>('Karakter & Sosial');
+  const [newCustomDeskripsi, setNewCustomDeskripsi] = useState<string>('');
+
   useEffect(() => {
     setKegiatanTema(initialConfig.kegiatan);
     setDimensiAktif(initialConfig.dimensiAktif);
+    if (activeKelas) {
+      const saved = readCheckedMap()[activeKelas.id];
+      if (Array.isArray(saved)) {
+        const validSet = new Set(allKegiatanBank.map((i) => i.id));
+        setCheckedKegiatanIds(saved.filter((id) => validSet.has(id)));
+      } else {
+        setCheckedKegiatanIds(
+          inferCheckedIdsFromTema(initialConfig.kegiatan, activeKelas.tingkat, allKegiatanBank)
+        );
+      }
+    }
     // Sync when active class changes
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeKelas?.id]);
@@ -101,6 +225,143 @@ export function KokurikulerView({
   const [importing, setImporting] = useState(false);
   const [notice, setNotice] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const selectedKegiatanItems = useMemo(() => {
+    const map = new Map(allKegiatanBank.map((item) => [item.id, item]));
+    return checkedKegiatanIds
+      .map((id) => map.get(id))
+      .filter((item): item is KokurikulerKegiatanRef => Boolean(item));
+  }, [allKegiatanBank, checkedKegiatanIds]);
+
+  const classBankCount = useMemo(
+    () =>
+      activeKelas
+        ? allKegiatanBank.filter((item) => item.tingkat === activeKelas.tingkat).length
+        : 0,
+    [allKegiatanBank, activeKelas]
+  );
+
+  const filteredKegiatanBank = useMemo(() => {
+    const q = kegiatanSearch.trim().toLowerCase();
+    return allKegiatanBank.filter((item) => {
+      if (!showAllKelasBank && activeKelas && item.tingkat !== activeKelas.tingkat) {
+        return false;
+      }
+      if (kegiatanKategoriFilter !== 'all' && item.kategori !== kegiatanKategoriFilter) {
+        return false;
+      }
+      if (
+        q &&
+        !item.judul.toLowerCase().includes(q) &&
+        !item.deskripsiSingkat.toLowerCase().includes(q) &&
+        !item.kategori.toLowerCase().includes(q)
+      ) {
+        return false;
+      }
+      return true;
+    });
+  }, [allKegiatanBank, showAllKelasBank, activeKelas, kegiatanKategoriFilter, kegiatanSearch]);
+
+  const applyCheckedIds = (nextIds: string[], bankOverride?: KokurikulerKegiatanRef[]) => {
+    const bank = bankOverride ?? allKegiatanBank;
+    setCheckedKegiatanIds(nextIds);
+    if (activeKelas) {
+      saveCheckedForKelas(activeKelas.id, nextIds);
+    }
+    const map = new Map(bank.map((i) => [i.id, i]));
+    const titles = nextIds
+      .map((id) => map.get(id)?.judul)
+      .filter((t): t is string => Boolean(t));
+    setKegiatanTema(titles.join(', '));
+  };
+
+  const handleToggleKegiatan = (id: string) => {
+    const exists = checkedKegiatanIds.includes(id);
+    const nextIds = exists
+      ? checkedKegiatanIds.filter((itemId) => itemId !== id)
+      : [...checkedKegiatanIds, id];
+    applyCheckedIds(nextIds);
+  };
+
+  const handleCheckAllFiltered = () => {
+    const nextSet = new Set(checkedKegiatanIds);
+    for (const item of filteredKegiatanBank) {
+      nextSet.add(item.id);
+    }
+    applyCheckedIds(Array.from(nextSet));
+  };
+
+  const handleClearCheckedKegiatan = () => {
+    applyCheckedIds([]);
+  };
+
+  const handleApplySuggestedDimensi = () => {
+    if (selectedKegiatanItems.length === 0) return;
+    const suggestedSet = new Set<string>();
+    for (const item of selectedKegiatanItems) {
+      for (const dimId of item.dimensiDisarankan) {
+        suggestedSet.add(dimId);
+      }
+    }
+    const ordered = KOKURIKULER_DIMENSI_LIST.map((d) => d.id).filter((id) =>
+      suggestedSet.has(id)
+    );
+    if (ordered.length > 0) {
+      setDimensiAktif(ordered);
+      const codes = ordered.map((id) => DIMENSI_KODE_MAP.get(id) ?? id).join(', ');
+      setNotice({
+        type: 'ok',
+        text: `Dimensi Profil Lulusan disarankan (${codes}) diterapkan otomatis berdasarkan ${selectedKegiatanItems.length} kegiatan yang dicentang.`,
+      });
+    }
+  };
+
+  const handleAddCustomKegiatan = (e: React.FormEvent) => {
+    e.preventDefault();
+    const judul = newCustomJudul.trim();
+    if (!judul || !activeKelas) return;
+    const newItem: KokurikulerKegiatanRef = {
+      id: `kok-custom-${Date.now()}`,
+      tingkat: activeKelas.tingkat,
+      judul,
+      kategori: newCustomKategori,
+      deskripsiSingkat:
+        newCustomDeskripsi.trim() || `Kegiatan kokurikuler tambahan untuk ${activeKelas.nama}.`,
+      dimensiDisarankan: [...dimensiAktif],
+      isCustom: true,
+    };
+    const nextCustom = [newItem, ...customKegiatanList];
+    const nextBank = [...nextCustom, ...KOKURIKULER_BANK_SD];
+    setCustomKegiatanList(nextCustom);
+    saveCustomKegiatanList(nextCustom);
+    setNewCustomJudul('');
+    setNewCustomDeskripsi('');
+    applyCheckedIds([...checkedKegiatanIds, newItem.id], nextBank);
+    setNotice({
+      type: 'ok',
+      text: `Kegiatan "${judul}" ditambahkan ke ${activeKelas.nama} dan langsung dicentang.`,
+    });
+  };
+
+  const handleDeleteCustomKegiatan = (id: string) => {
+    const target = customKegiatanList.find((c) => c.id === id);
+    const nextCustom = customKegiatanList.filter((c) => c.id !== id);
+    const nextBank = [...nextCustom, ...KOKURIKULER_BANK_SD];
+    setCustomKegiatanList(nextCustom);
+    saveCustomKegiatanList(nextCustom);
+    if (checkedKegiatanIds.includes(id)) {
+      applyCheckedIds(
+        checkedKegiatanIds.filter((cid) => cid !== id),
+        nextBank
+      );
+    }
+    if (target) {
+      setNotice({
+        type: 'ok',
+        text: `Kegiatan kustom "${target.judul}" dihapus.`,
+      });
+    }
+  };
 
   const getOrCreateCatatan = (siswaId: string): CatatanSiswa => {
     const id = buildCatatanId(sekolah.tahunAjaran, sekolah.semester, siswaId);
@@ -466,21 +727,286 @@ export function KokurikulerView({
                   type="text"
                   value={kegiatanTema}
                   onChange={(e) => setKegiatanTema(e.target.value)}
-                  placeholder="Contoh: Pohon Persahabatan, Gaya Hidup Berkelanjutan, dll."
+                  placeholder="Centang pilihan di bawah atau ketik manual, contoh: Pohon Persahabatan..."
                   className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs text-slate-900 focus:border-[#0f4494] focus:outline-none"
                 />
               </label>
 
-              <button
-                type="button"
-                onClick={handleGenerateAllDescriptions}
-                disabled={studentsInClass.length === 0}
-                className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#0f4494] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0b3473] disabled:opacity-50 whitespace-nowrap"
-              >
-                <Sparkles className="h-3.5 w-3.5" />
-                Susun Deskripsi Semua Siswa
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowKegiatanBank((prev) => !prev)}
+                  className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50 px-3.5 py-2 text-xs font-semibold text-[#0f4494] hover:bg-blue-100 whitespace-nowrap"
+                >
+                  <BookOpen className="h-3.5 w-3.5" />
+                  {showKegiatanBank ? 'Sembunyikan Bank Kegiatan' : 'Pilih dari Bank Kegiatan'}
+                  {showKegiatanBank ? (
+                    <ChevronUp className="h-3.5 w-3.5" />
+                  ) : (
+                    <ChevronDown className="h-3.5 w-3.5" />
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={handleGenerateAllDescriptions}
+                  disabled={studentsInClass.length === 0}
+                  className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#0f4494] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0b3473] disabled:opacity-50 whitespace-nowrap"
+                >
+                  <Sparkles className="h-3.5 w-3.5" />
+                  Susun Deskripsi Semua Siswa
+                </button>
+              </div>
             </div>
+
+            {/* Selected Kegiatan Removable Chips */}
+            {selectedKegiatanItems.length > 0 && (
+              <div className="flex flex-wrap items-center gap-2 rounded-xl border border-blue-100 bg-blue-50/50 px-3.5 py-2.5">
+                <span className="text-[11px] font-semibold text-[#0f4494]">
+                  {selectedKegiatanItems.length} kegiatan dicentang:
+                </span>
+                {selectedKegiatanItems.map((item) => (
+                  <span
+                    key={item.id}
+                    className="inline-flex items-center gap-1 rounded-lg border border-blue-200 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-800 shadow-2xs"
+                  >
+                    <span>{item.judul}</span>
+                    <button
+                      type="button"
+                      onClick={() => handleToggleKegiatan(item.id)}
+                      aria-label={`Hapus pilihan ${item.judul}`}
+                      className="rounded p-0.5 text-slate-400 hover:bg-slate-100 hover:text-rose-600"
+                    >
+                      <X className="h-3 w-3" />
+                    </button>
+                  </span>
+                ))}
+                <div className="ml-auto flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={handleApplySuggestedDimensi}
+                    className="inline-flex items-center gap-1 rounded-lg bg-[#0f4494] px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-[#0b3473]"
+                  >
+                    <Wand2 className="h-3 w-3" />
+                    Terapkan Dimensi Disarankan
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleClearCheckedKegiatan}
+                    className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-600 hover:border-rose-200 hover:text-rose-700"
+                  >
+                    Kosongkan Pilihan
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* Collapsible Checkbox-Mode Bank Kegiatan Kokurikuler (Kelas 1–6) */}
+            {showKegiatanBank && (
+              <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 space-y-3">
+                <div className="flex flex-col gap-2.5 lg:flex-row lg:items-center lg:justify-between">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-800">
+                      <CheckSquare className="h-4 w-4 text-[#0f4494]" />
+                      Bank Kegiatan Kokurikuler SD (Mode Centang)
+                    </span>
+                    <div className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5 text-[11px] font-semibold">
+                      <button
+                        type="button"
+                        onClick={() => setShowAllKelasBank(false)}
+                        className={`rounded-md px-2.5 py-1 transition-colors ${
+                          !showAllKelasBank
+                            ? 'bg-[#0f4494] text-white'
+                            : 'text-slate-600 hover:text-slate-900'
+                        }`}
+                      >
+                        Kelas {activeKelas.tingkat} ({classBankCount})
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setShowAllKelasBank(true)}
+                        className={`rounded-md px-2.5 py-1 transition-colors ${
+                          showAllKelasBank
+                            ? 'bg-[#0f4494] text-white'
+                            : 'text-slate-600 hover:text-slate-900'
+                        }`}
+                      >
+                        Semua Kelas 1–6 ({allKegiatanBank.length})
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <div className="relative flex-1 min-w-[200px] sm:flex-none">
+                      <Search className="absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                      <input
+                        type="text"
+                        value={kegiatanSearch}
+                        onChange={(e) => setKegiatanSearch(e.target.value)}
+                        placeholder="Cari kegiatan atau deskripsi..."
+                        className="w-full sm:w-56 rounded-lg border border-slate-300 bg-white py-1.5 pl-8 pr-3 text-xs text-slate-900 focus:border-[#0f4494] focus:outline-none"
+                      />
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleCheckAllFiltered}
+                      disabled={filteredKegiatanBank.length === 0}
+                      className="rounded-lg border border-blue-200 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-[#0f4494] hover:bg-blue-50 disabled:opacity-50 whitespace-nowrap"
+                    >
+                      Centang ({filteredKegiatanBank.length})
+                    </button>
+                    {checkedKegiatanIds.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={handleClearCheckedKegiatan}
+                        className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-medium text-slate-600 hover:border-rose-200 hover:text-rose-700 whitespace-nowrap"
+                      >
+                        Kosongkan
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {/* Category Filter Tabs */}
+                <div className="flex flex-wrap gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setKegiatanKategoriFilter('all')}
+                    className={`rounded-lg px-2.5 py-1 text-[11px] font-semibold transition-colors ${
+                      kegiatanKategoriFilter === 'all'
+                        ? 'bg-slate-800 text-white'
+                        : 'border border-slate-200 bg-white text-slate-600 hover:bg-slate-100'
+                    }`}
+                  >
+                    Semua Kategori
+                  </button>
+                  {KOKURIKULER_KATEGORI_LIST.map((kat) => (
+                    <button
+                      key={kat}
+                      type="button"
+                      onClick={() => setKegiatanKategoriFilter(kat)}
+                      className={`rounded-lg px-2.5 py-1 text-[11px] font-semibold transition-colors ${
+                        kegiatanKategoriFilter === kat
+                          ? 'bg-[#0f4494] text-white'
+                          : 'border border-slate-200 bg-white text-slate-600 hover:bg-slate-100'
+                      }`}
+                    >
+                      {kat}
+                    </button>
+                  ))}
+                </div>
+
+                {/* Checkbox Activity Grid */}
+                <div className="max-h-[380px] overflow-y-auto pr-1">
+                  {filteredKegiatanBank.length > 0 ? (
+                    <div className="grid grid-cols-1 gap-2 md:grid-cols-2 xl:grid-cols-3">
+                      {filteredKegiatanBank.map((item) => {
+                        const isChecked = checkedKegiatanIds.includes(item.id);
+                        return (
+                          <div
+                            key={item.id}
+                            className={`flex items-start gap-2.5 rounded-xl border p-3 transition-colors ${
+                              isChecked
+                                ? 'border-[#0f4494] bg-blue-50/60 shadow-2xs'
+                                : 'border-slate-200 bg-white hover:border-blue-200 hover:bg-slate-50/60'
+                            }`}
+                          >
+                            <input
+                              type="checkbox"
+                              id={`keg-chk-${item.id}`}
+                              checked={isChecked}
+                              onChange={() => handleToggleKegiatan(item.id)}
+                              className="mt-0.5 h-4 w-4 shrink-0 cursor-pointer rounded border-slate-300 accent-[#0f4494]"
+                            />
+                            <div className="min-w-0 flex-1 space-y-1">
+                              <div className="flex items-start justify-between gap-1.5">
+                                <label
+                                  htmlFor={`keg-chk-${item.id}`}
+                                  className="cursor-pointer text-xs font-semibold leading-snug text-slate-900"
+                                >
+                                  {item.judul}
+                                </label>
+                                {item.isCustom && (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleDeleteCustomKegiatan(item.id)}
+                                    title="Hapus kegiatan kustom"
+                                    className="shrink-0 rounded p-0.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                                  >
+                                    <Trash2 className="h-3.5 w-3.5" />
+                                  </button>
+                                )}
+                              </div>
+                              <p className="text-[11px] leading-snug text-slate-600 line-clamp-2">
+                                {item.deskripsiSingkat}
+                              </p>
+                              <div className="flex flex-wrap items-center gap-1 pt-0.5 text-[10px]">
+                                <span className="rounded border border-slate-200 bg-slate-50 px-1.5 py-0.5 font-medium text-slate-600">
+                                  {item.kategori}
+                                </span>
+                                {(showAllKelasBank || item.isCustom) && (
+                                  <span className="rounded border border-blue-200 bg-blue-50 px-1.5 py-0.5 font-semibold text-[#0f4494]">
+                                    {item.isCustom ? 'Kustom' : `Kelas ${item.tingkat}`}
+                                  </span>
+                                )}
+                                <span className="font-mono font-semibold text-slate-500">
+                                  {item.dimensiDisarankan
+                                    .map((dId) => DIMENSI_KODE_MAP.get(dId) ?? dId)
+                                    .join(', ')}
+                                </span>
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  ) : (
+                    <div className="rounded-xl border border-dashed border-slate-300 bg-white py-6 text-center text-xs text-slate-500">
+                      Tidak ada kegiatan yang cocok dengan pencarian atau filter kategori.
+                    </div>
+                  )}
+                </div>
+
+                {/* Inline Add Custom Activity Form */}
+                <form
+                  onSubmit={handleAddCustomKegiatan}
+                  className="grid grid-cols-1 gap-2 border-t border-slate-200 pt-3 md:grid-cols-[1.2fr_180px_1.3fr_auto]"
+                >
+                  <input
+                    type="text"
+                    value={newCustomJudul}
+                    onChange={(e) => setNewCustomJudul(e.target.value)}
+                    placeholder={`Tambah kegiatan sendiri untuk ${activeKelas.nama}...`}
+                    className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-900 focus:border-[#0f4494] focus:outline-none"
+                  />
+                  <select
+                    value={newCustomKategori}
+                    onChange={(e) => setNewCustomKategori(e.target.value as KokurikulerKategori)}
+                    className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-800 focus:border-[#0f4494] focus:outline-none"
+                  >
+                    {KOKURIKULER_KATEGORI_LIST.map((kat) => (
+                      <option key={kat} value={kat}>
+                        {kat}
+                      </option>
+                    ))}
+                  </select>
+                  <input
+                    type="text"
+                    value={newCustomDeskripsi}
+                    onChange={(e) => setNewCustomDeskripsi(e.target.value)}
+                    placeholder="Deskripsi singkat (opsional)"
+                    className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-900 focus:border-[#0f4494] focus:outline-none"
+                  />
+                  <button
+                    type="submit"
+                    disabled={!newCustomJudul.trim()}
+                    className="inline-flex items-center justify-center gap-1 rounded-lg bg-[#0f4494] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#0b3473] disabled:opacity-50 whitespace-nowrap"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    Tambah &amp; Centang
+                  </button>
+                </form>
+              </div>
+            )}
 
             <div className="space-y-2 border-t border-slate-100 pt-3">
               <p className="text-xs font-semibold text-slate-700">

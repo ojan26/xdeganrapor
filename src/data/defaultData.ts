@@ -9,6 +9,8 @@ import type {
   SekolahInfo,
   Siswa,
 } from '../types/erapor';
+import { getMapelForKelas } from '../utils/mapelHelpers';
+import { buildTpListForMapel } from './tpBankSd';
 
 export const DEFAULT_SEKOLAH: SekolahInfo = {
   id: 'primary',
@@ -34,24 +36,62 @@ export const DEFAULT_SEKOLAH: SekolahInfo = {
 
 export const DEFAULT_KELAS: Kelas[] = [
   {
-    id: 'kls-4a',
-    nama: 'Kelas IV-A',
+    id: 'kls-1',
+    nama: 'Kelas 1',
+    tingkat: 1,
+    fase: 'A',
+    waliKelas: 'Siti Rahmawati, S.Pd.SD.',
+    nipWaliKelas: '198903152015032004',
+    dapodikRombelId: 'rmb-1-2026',
+  },
+  {
+    id: 'kls-2',
+    nama: 'Kelas 2',
+    tingkat: 2,
+    fase: 'A',
+    waliKelas: 'Nur Ainiyah, S.Pd.',
+    nipWaliKelas: '199104222019032008',
+    dapodikRombelId: 'rmb-2-2026',
+  },
+  {
+    id: 'kls-3',
+    nama: 'Kelas 3',
+    tingkat: 3,
+    fase: 'B',
+    waliKelas: 'Ahmad Hidayat, S.Pd.SD.',
+    nipWaliKelas: '198608102011011009',
+    dapodikRombelId: 'rmb-3-2026',
+  },
+  {
+    id: 'kls-4',
+    nama: 'Kelas 4',
     tingkat: 4,
     fase: 'B',
     waliKelas: 'Budi Santoso, S.Pd.SD.',
     nipWaliKelas: '198407122010011014',
-    dapodikRombelId: 'rmb-4a-2026',
+    dapodikRombelId: 'rmb-4-2026',
   },
   {
-    id: 'kls-5a',
-    nama: 'Kelas V-A',
+    id: 'kls-5',
+    nama: 'Kelas 5',
     tingkat: 5,
     fase: 'C',
     waliKelas: 'Ratna Dewi Lestari, S.Pd.',
     nipWaliKelas: '198811032014022003',
-    dapodikRombelId: 'rmb-5a-2026',
+    dapodikRombelId: 'rmb-5-2026',
+  },
+  {
+    id: 'kls-6',
+    nama: 'Kelas 6',
+    tingkat: 6,
+    fase: 'C',
+    waliKelas: 'Hendra Wijaya, S.Pd.SD.',
+    nipWaliKelas: '198205192008011011',
+    dapodikRombelId: 'rmb-6-2026',
   },
 ];
+
+const FASE_BC_KELAS_IDS = ['kls-3', 'kls-4', 'kls-5', 'kls-6'];
 
 export const DEFAULT_MAPEL: MataPelajaran[] = [
   {
@@ -61,11 +101,7 @@ export const DEFAULT_MAPEL: MataPelajaran[] = [
     kelompok: 'Wajib',
     urutan: 1,
     kktp: 75,
-    tpList: [
-      { id: 'tp-pai-1', tingkat: 4, kode: 'TP.4.1', deskripsi: 'membaca dan memahami pesan pokok QS. Al-Hujurat ayat 13 tentang keragaman' },
-      { id: 'tp-pai-2', tingkat: 4, kode: 'TP.4.2', deskripsi: 'meneladani Asmaulhusna Al-Malik, Al-Aziz, Al-Quddus, As-Salam, dan Al-Mu’min dalam perilaku sehari-hari' },
-      { id: 'tp-pai-3', tingkat: 5, kode: 'TP.5.1', deskripsi: 'memahami makna hidup saling menghormati dan tugas manusia sebagai khalifah di bumi' },
-    ],
+    tpList: buildTpListForMapel('PAI', 'pai', 3),
   },
   {
     id: 'mpl-ppkn',
@@ -74,11 +110,7 @@ export const DEFAULT_MAPEL: MataPelajaran[] = [
     kelompok: 'Wajib',
     urutan: 2,
     kktp: 75,
-    tpList: [
-      { id: 'tp-pp-1', tingkat: 4, kode: 'TP.4.1', deskripsi: 'mengidentifikasi makna sila-sila Pancasila dan penerapannya di lingkungan sekolah dan keluarga' },
-      { id: 'tp-pp-2', tingkat: 4, kode: 'TP.4.2', deskripsi: 'melaksanakan hak dan kewajiban sebagai anggota keluarga, warga sekolah, dan masyarakat' },
-      { id: 'tp-pp-3', tingkat: 5, kode: 'TP.5.1', deskripsi: 'menunjukkan sikap gotong royong serta menghargai keberagaman budaya di Indonesia' },
-    ],
+    tpList: buildTpListForMapel('PP', 'pp', 3),
   },
   {
     id: 'mpl-bindo',
@@ -87,11 +119,7 @@ export const DEFAULT_MAPEL: MataPelajaran[] = [
     kelompok: 'Wajib',
     urutan: 3,
     kktp: 75,
-    tpList: [
-      { id: 'tp-bin-1', tingkat: 4, kode: 'TP.4.1', deskripsi: 'memahami ide pokok dan ide pendukung pada teks informatif maupun teks narasi' },
-      { id: 'tp-bin-2', tingkat: 4, kode: 'TP.4.2', deskripsi: 'menulis kalimat efektif dengan struktur SPOK serta tanda baca yang tepat' },
-      { id: 'tp-bin-3', tingkat: 5, kode: 'TP.5.1', deskripsi: 'menyusun teks eksplanasi dan ringkasan bacaan secara runtut dan komunikatif' },
-    ],
+    tpList: buildTpListForMapel('BIN', 'bin', 3),
   },
   {
     id: 'mpl-mtk',
@@ -100,11 +128,7 @@ export const DEFAULT_MAPEL: MataPelajaran[] = [
     kelompok: 'Wajib',
     urutan: 4,
     kktp: 72,
-    tpList: [
-      { id: 'tp-mtk-1', tingkat: 4, kode: 'TP.4.1', deskripsi: 'melakukan operasi hitung bilangan cacah sampai 10.000 serta pecahan senilai' },
-      { id: 'tp-mtk-2', tingkat: 4, kode: 'TP.4.2', deskripsi: 'mengukur dan menghitung luas serta keliling bangun datar persegi dan persegi panjang' },
-      { id: 'tp-mtk-3', tingkat: 5, kode: 'TP.5.1', deskripsi: 'menyelesaikan masalah perkalian dan pembagian pecahan serta desimal dalam konteks sehari-hari' },
-    ],
+    tpList: buildTpListForMapel('MTK', 'mtk', 3),
   },
   {
     id: 'mpl-ipas',
@@ -113,11 +137,8 @@ export const DEFAULT_MAPEL: MataPelajaran[] = [
     kelompok: 'Wajib',
     urutan: 5,
     kktp: 75,
-    tpList: [
-      { id: 'tp-ipas-1', tingkat: 4, kode: 'TP.4.1', deskripsi: 'menganalisis bagian tubuh tumbuhan serta proses fotosintesis bagi kehidupan' },
-      { id: 'tp-ipas-2', tingkat: 4, kode: 'TP.4.2', deskripsi: 'menjelaskan wujud zat, perubahannya, dan pemanfaatan gaya dalam kehidupan sehari-hari' },
-      { id: 'tp-ipas-3', tingkat: 5, kode: 'TP.5.1', deskripsi: 'mengidentifikasi sistem pernapasan, pencernaan manusia, dan keseimbangan ekosistem' },
-    ],
+    kelasIds: [...FASE_BC_KELAS_IDS],
+    tpList: buildTpListForMapel('IPAS', 'ipas', 3),
   },
   {
     id: 'mpl-pjok',
@@ -126,10 +147,7 @@ export const DEFAULT_MAPEL: MataPelajaran[] = [
     kelompok: 'Wajib',
     urutan: 6,
     kktp: 75,
-    tpList: [
-      { id: 'tp-pjok-1', tingkat: 4, kode: 'TP.4.1', deskripsi: 'mempraktikkan variasi gerak dasar lokomotor, nonlokomotor, dan manipulatif dengan koordinasi baik' },
-      { id: 'tp-pjok-2', tingkat: 5, kode: 'TP.5.1', deskripsi: 'menerapkan pola gerak kebugaran jasmani dan menjaga kebersihan serta kesehatan reproduksi' },
-    ],
+    tpList: buildTpListForMapel('PJOK', 'pjok', 3),
   },
   {
     id: 'mpl-seni',
@@ -138,10 +156,7 @@ export const DEFAULT_MAPEL: MataPelajaran[] = [
     kelompok: 'Wajib',
     urutan: 7,
     kktp: 75,
-    tpList: [
-      { id: 'tp-seni-1', tingkat: 4, kode: 'TP.4.1', deskripsi: 'mengenal unsur rupa garis, bentuk, tekstur, dan warna serta menerapkannya dalam karya gambar dekoratif' },
-      { id: 'tp-seni-2', tingkat: 5, kode: 'TP.5.1', deskripsi: 'berkarya seni rupa dua dan tiga dimensi dengan memanfaatkan bahan alam atau daur ulang' },
-    ],
+    tpList: buildTpListForMapel('SBK', 'sbk', 3),
   },
   {
     id: 'mpl-bing',
@@ -150,10 +165,8 @@ export const DEFAULT_MAPEL: MataPelajaran[] = [
     kelompok: 'Wajib',
     urutan: 8,
     kktp: 72,
-    tpList: [
-      { id: 'tp-bing-1', tingkat: 4, kode: 'TP.4.1', deskripsi: 'mengungkapkan aktivitas sehari-hari dan angka dalam bahasa Inggris sederhana secara lisan dan tulis' },
-      { id: 'tp-bing-2', tingkat: 5, kode: 'TP.5.1', deskripsi: 'mendeskripsikan makanan, rasa, dan waktu dalam kalimat bahasa Inggris sederhana' },
-    ],
+    kelasIds: [...FASE_BC_KELAS_IDS],
+    tpList: buildTpListForMapel('BIG', 'big', 3),
   },
   {
     id: 'mpl-mulok',
@@ -162,170 +175,94 @@ export const DEFAULT_MAPEL: MataPelajaran[] = [
     kelompok: 'Muatan Lokal',
     urutan: 9,
     kktp: 75,
-    tpList: [
-      { id: 'tp-mlk-1', tingkat: 4, kode: 'TP.4.1', deskripsi: 'memahami kosakata santun dan cerita rakyat daerah setempat dengan pelafalan yang tepat' },
-    ],
+    tpList: buildTpListForMapel('MLK', 'mlk', 3),
   },
 ];
 
-export const DEFAULT_SISWA: Siswa[] = [
-  {
-    id: 'sis-1',
-    kelasId: 'kls-4a',
-    nis: '232404001',
-    nisn: '0154829101',
-    nama: 'Ahmad Fauzan Pratama',
-    jenisKelamin: 'L',
-    tempatLahir: 'Sumenep',
-    tanggalLahir: '2016-04-12',
-    agama: 'Islam',
-    statusDalamKeluarga: 'Anak Kandung',
-    anakKe: '1',
-    alamat: 'Desa Pasongsongan, Kec. Pasongsongan, Sumenep',
-    nomorTelepon: '',
-    sekolahAsal: 'TK Tunas Harapan',
-    diterimaDiKelas: 'I',
-    tanggalDiterima: '2023-07-17',
-    namaAyah: 'Hendra Pratama',
-    namaIbu: 'Nurul Hidayah',
-    alamatOrangTua: 'Desa Pasongsongan, Kec. Pasongsongan, Sumenep',
-    teleponOrangTua: '',
-    pekerjaanAyah: 'Wiraswasta',
-    pekerjaanIbu: 'Ibu Rumah Tangga',
-    dapodikPesertaDidikId: 'pd-0154829101',
-  },
-  {
-    id: 'sis-2',
-    kelasId: 'kls-4a',
-    nis: '232404002',
-    nisn: '0154829102',
-    nama: 'Aisyah Putri Ramadhani',
-    jenisKelamin: 'P',
-    tempatLahir: 'Sumenep',
-    tanggalLahir: '2016-07-21',
-    agama: 'Islam',
-    statusDalamKeluarga: 'Anak Kandung',
-    anakKe: '2',
-    alamat: 'Jl. Busrut, Pasongsongan, Sumenep',
-    sekolahAsal: 'RA Al-Ikhlas',
-    diterimaDiKelas: 'I',
-    tanggalDiterima: '2023-07-17',
-    namaAyah: 'Rahmat Hidayat',
-    namaIbu: 'Dewi Kusuma',
-    alamatOrangTua: 'Jl. Busrut, Pasongsongan, Sumenep',
-    pekerjaanAyah: 'Karyawan Swasta',
-    pekerjaanIbu: 'Tidak bekerja',
-    dapodikPesertaDidikId: 'pd-0154829102',
-  },
-  {
-    id: 'sis-3',
-    kelasId: 'kls-4a',
-    nis: '232404003',
-    nisn: '0154829103',
-    nama: 'Bagas Aditya Nugroho',
-    jenisKelamin: 'L',
-    tempatLahir: 'Sumenep',
-    tanggalLahir: '2016-02-05',
-    agama: 'Kristen',
-    statusDalamKeluarga: 'Anak Kandung',
-    anakKe: '1',
-    alamat: 'Desa Rajun, Kec. Pasongsongan, Sumenep',
-    diterimaDiKelas: 'I',
-    tanggalDiterima: '2023-07-17',
-    namaAyah: 'Dwi Nugroho',
-    namaIbu: 'Maria Christina',
-    alamatOrangTua: 'Desa Rajun, Kec. Pasongsongan, Sumenep',
-    pekerjaanAyah: 'Pegawai Negeri',
-    pekerjaanIbu: 'Guru',
-    dapodikPesertaDidikId: 'pd-0154829103',
-  },
-  {
-    id: 'sis-4',
-    kelasId: 'kls-4a',
-    nis: '232404004',
-    nisn: '0154829104',
-    nama: 'Clarissa Angelica Tan',
-    jenisKelamin: 'P',
-    tempatLahir: 'Sumenep',
-    tanggalLahir: '2016-09-14',
-    agama: 'Katolik',
-    statusDalamKeluarga: 'Anak Kandung',
-    anakKe: '1',
-    alamat: 'Desa Panaongan, Kec. Pasongsongan, Sumenep',
-    diterimaDiKelas: 'I',
-    tanggalDiterima: '2023-07-17',
-    namaAyah: 'Andreas Tan',
-    namaIbu: 'Yohana Wijaya',
-    alamatOrangTua: 'Desa Panaongan, Kec. Pasongsongan, Sumenep',
-    pekerjaanAyah: 'Pedagang',
-    pekerjaanIbu: 'Wiraswasta',
-    dapodikPesertaDidikId: 'pd-0154829104',
-  },
-  {
-    id: 'sis-5',
-    kelasId: 'kls-5a',
-    nis: '222305001',
-    nisn: '0143918201',
-    nama: 'Dimas Arya Saputra',
-    jenisKelamin: 'L',
-    tempatLahir: 'Sumenep',
-    tanggalLahir: '2015-05-19',
-    agama: 'Islam',
-    statusDalamKeluarga: 'Anak Kandung',
-    anakKe: '2',
-    alamat: 'Desa Campaka, Kec. Pasongsongan, Sumenep',
-    diterimaDiKelas: 'I',
-    tanggalDiterima: '2022-07-18',
-    namaAyah: 'Slamet Riyadi',
-    namaIbu: 'Sri Wahyuni',
-    alamatOrangTua: 'Desa Campaka, Kec. Pasongsongan, Sumenep',
-    pekerjaanAyah: 'Wiraswasta',
-    pekerjaanIbu: 'Tidak bekerja',
-    dapodikPesertaDidikId: 'pd-0143918201',
-  },
-  {
-    id: 'sis-6',
-    kelasId: 'kls-5a',
-    nis: '222305002',
-    nisn: '0143918202',
-    nama: 'Nadia Safira Azzahra',
-    jenisKelamin: 'P',
-    tempatLahir: 'Sumenep',
-    tanggalLahir: '2015-11-08',
-    agama: 'Islam',
-    statusDalamKeluarga: 'Anak Kandung',
-    anakKe: '1',
-    alamat: 'Desa Pasongsongan, Kec. Pasongsongan, Sumenep',
-    diterimaDiKelas: 'I',
-    tanggalDiterima: '2022-07-18',
-    namaAyah: 'Fajar Sidik',
-    namaIbu: 'Rina Marlina',
-    alamatOrangTua: 'Desa Pasongsongan, Kec. Pasongsongan, Sumenep',
-    pekerjaanAyah: 'Karyawan Swasta',
-    pekerjaanIbu: 'Ibu Rumah Tangga',
-    dapodikPesertaDidikId: 'pd-0143918202',
-  },
+const SEED_STUDENTS: Array<{
+  id: string;
+  kelasId: string;
+  tingkat: number;
+  nis: string;
+  nisn: string;
+  nama: string;
+  jk: 'L' | 'P';
+  tglLahir: string;
+  agama: string;
+  alamat: string;
+  ayah: string;
+  ibu: string;
+  kerjaAyah: string;
+  kerjaIbu: string;
+}> = [
+  // Kelas 1
+  { id: 'sis-1a', kelasId: 'kls-1', tingkat: 1, nis: '262701001', nisn: '0191000101', nama: 'Alif Pratama Putra', jk: 'L', tglLahir: '2019-03-14', agama: 'Islam', alamat: 'Desa Pasongsongan, Kec. Pasongsongan, Sumenep', ayah: 'Fauzi Rahman', ibu: 'Siti Aminah', kerjaAyah: 'Wiraswasta', kerjaIbu: 'Ibu Rumah Tangga' },
+  { id: 'sis-1b', kelasId: 'kls-1', tingkat: 1, nis: '262701002', nisn: '0191000102', nama: 'Kanza Azzahra Putri', jk: 'P', tglLahir: '2019-07-08', agama: 'Islam', alamat: 'Jl. Busrut, Pasongsongan, Sumenep', ayah: 'Rudi Hartono', ibu: 'Laila Sari', kerjaAyah: 'Karyawan Swasta', kerjaIbu: 'Ibu Rumah Tangga' },
+  { id: 'sis-1c', kelasId: 'kls-1', tingkat: 1, nis: '262701003', nisn: '0191000103', nama: 'Rafa Mahendra', jk: 'L', tglLahir: '2019-11-21', agama: 'Islam', alamat: 'Desa Rajun, Kec. Pasongsongan, Sumenep', ayah: 'Arif Budiman', ibu: 'Wahyuni', kerjaAyah: 'Petani', kerjaIbu: 'Pedagang' },
+
+  // Kelas 2
+  { id: 'sis-2a', kelasId: 'kls-2', tingkat: 2, nis: '252602001', nisn: '0182000201', nama: 'Aulia Ramadhani', jk: 'P', tglLahir: '2018-04-05', agama: 'Islam', alamat: 'Desa Pasongsongan, Kec. Pasongsongan, Sumenep', ayah: 'Mulyadi', ibu: 'Hasanatul', kerjaAyah: 'Nelayan', kerjaIbu: 'Ibu Rumah Tangga' },
+  { id: 'sis-2b', kelasId: 'kls-2', tingkat: 2, nis: '252602002', nisn: '0182000202', nama: 'Daffa Rizky Alfarizi', jk: 'L', tglLahir: '2018-08-19', agama: 'Islam', alamat: 'Desa Panaongan, Kec. Pasongsongan, Sumenep', ayah: 'Junaidi', ibu: 'Fitria', kerjaAyah: 'Wiraswasta', kerjaIbu: 'Guru' },
+  { id: 'sis-2c', kelasId: 'kls-2', tingkat: 2, nis: '252602003', nisn: '0182000203', nama: 'Nayla Salsabila', jk: 'P', tglLahir: '2018-12-02', agama: 'Islam', alamat: 'Desa Campaka, Kec. Pasongsongan, Sumenep', ayah: 'Syamsul Arifin', ibu: 'Indah Permata', kerjaAyah: 'Pedagang', kerjaIbu: 'Ibu Rumah Tangga' },
+
+  // Kelas 3
+  { id: 'sis-3a', kelasId: 'kls-3', tingkat: 3, nis: '242503001', nisn: '0173000301', nama: 'Bintang Saputra', jk: 'L', tglLahir: '2017-02-17', agama: 'Islam', alamat: 'Desa Pasongsongan, Kec. Pasongsongan, Sumenep', ayah: 'Heri Susanto', ibu: 'Ningsih', kerjaAyah: 'Pegawai Negeri', kerjaIbu: 'Ibu Rumah Tangga' },
+  { id: 'sis-3b', kelasId: 'kls-3', tingkat: 3, nis: '242503002', nisn: '0173000302', nama: 'Citra Maharani', jk: 'P', tglLahir: '2017-06-29', agama: 'Islam', alamat: 'Jl. Busrut, Pasongsongan, Sumenep', ayah: 'Agus Salim', ibu: 'Kartika Dewi', kerjaAyah: 'Wiraswasta', kerjaIbu: 'Karyawan Swasta' },
+  { id: 'sis-3c', kelasId: 'kls-3', tingkat: 3, nis: '242503003', nisn: '0173000303', nama: 'Fikri Maulana', jk: 'L', tglLahir: '2017-10-11', agama: 'Islam', alamat: 'Desa Rajun, Kec. Pasongsongan, Sumenep', ayah: 'Moh. Zainal', ibu: 'Umi Kulsum', kerjaAyah: 'Petani', kerjaIbu: 'Pedagang' },
+
+  // Kelas 4
+  { id: 'sis-1', kelasId: 'kls-4', tingkat: 4, nis: '232404001', nisn: '0154829101', nama: 'Ahmad Fauzan Pratama', jk: 'L', tglLahir: '2016-04-12', agama: 'Islam', alamat: 'Desa Pasongsongan, Kec. Pasongsongan, Sumenep', ayah: 'Hendra Pratama', ibu: 'Nurul Hidayah', kerjaAyah: 'Wiraswasta', kerjaIbu: 'Ibu Rumah Tangga' },
+  { id: 'sis-2', kelasId: 'kls-4', tingkat: 4, nis: '232404002', nisn: '0154829102', nama: 'Aisyah Putri Ramadhani', jk: 'P', tglLahir: '2016-07-21', agama: 'Islam', alamat: 'Jl. Busrut, Pasongsongan, Sumenep', ayah: 'Rahmat Hidayat', ibu: 'Dewi Kusuma', kerjaAyah: 'Karyawan Swasta', kerjaIbu: 'Tidak bekerja' },
+  { id: 'sis-3', kelasId: 'kls-4', tingkat: 4, nis: '232404003', nisn: '0154829103', nama: 'Bagas Aditya Nugroho', jk: 'L', tglLahir: '2016-02-05', agama: 'Kristen', alamat: 'Desa Rajun, Kec. Pasongsongan, Sumenep', ayah: 'Dwi Nugroho', ibu: 'Maria Christina', kerjaAyah: 'Pegawai Negeri', kerjaIbu: 'Guru' },
+
+  // Kelas 5
+  { id: 'sis-5', kelasId: 'kls-5', tingkat: 5, nis: '222305001', nisn: '0143918201', nama: 'Dimas Arya Saputra', jk: 'L', tglLahir: '2015-05-19', agama: 'Islam', alamat: 'Desa Campaka, Kec. Pasongsongan, Sumenep', ayah: 'Slamet Riyadi', ibu: 'Sri Wahyuni', kerjaAyah: 'Wiraswasta', kerjaIbu: 'Tidak bekerja' },
+  { id: 'sis-6', kelasId: 'kls-5', tingkat: 5, nis: '222305002', nisn: '0143918202', nama: 'Nadia Safira Azzahra', jk: 'P', tglLahir: '2015-11-08', agama: 'Islam', alamat: 'Desa Pasongsongan, Kec. Pasongsongan, Sumenep', ayah: 'Fajar Sidik', ibu: 'Rina Marlina', kerjaAyah: 'Karyawan Swasta', kerjaIbu: 'Ibu Rumah Tangga' },
+  { id: 'sis-5c', kelasId: 'kls-5', tingkat: 5, nis: '222305003', nisn: '0143918203', nama: 'Clarissa Angelica Tan', jk: 'P', tglLahir: '2015-09-14', agama: 'Katolik', alamat: 'Desa Panaongan, Kec. Pasongsongan, Sumenep', ayah: 'Andreas Tan', ibu: 'Yohana Wijaya', kerjaAyah: 'Pedagang', kerjaIbu: 'Wiraswasta' },
+
+  // Kelas 6
+  { id: 'sis-6a', kelasId: 'kls-6', tingkat: 6, nis: '212206001', nisn: '0135000601', nama: 'Farhan Dwi Kusuma', jk: 'L', tglLahir: '2014-01-24', agama: 'Islam', alamat: 'Desa Pasongsongan, Kec. Pasongsongan, Sumenep', ayah: 'Kusuma Hadi', ibu: 'Siti Fatimah', kerjaAyah: 'Wiraswasta', kerjaIbu: 'Ibu Rumah Tangga' },
+  { id: 'sis-6b', kelasId: 'kls-6', tingkat: 6, nis: '212206002', nisn: '0135000602', nama: 'Kayla Anindya Putri', jk: 'P', tglLahir: '2014-05-30', agama: 'Islam', alamat: 'Jl. Busrut, Pasongsongan, Sumenep', ayah: 'Eko Prasetyo', ibu: 'Ratih Purnama', kerjaAyah: 'Pegawai Negeri', kerjaIbu: 'Guru' },
+  { id: 'sis-6c', kelasId: 'kls-6', tingkat: 6, nis: '212206003', nisn: '0135000603', nama: 'Zidan Al-Farizi', jk: 'L', tglLahir: '2014-09-10', agama: 'Islam', alamat: 'Desa Campaka, Kec. Pasongsongan, Sumenep', ayah: 'Abdul Karim', ibu: 'Nur Hayati', kerjaAyah: 'Petani', kerjaIbu: 'Pedagang' },
 ];
+
+export const DEFAULT_SISWA: Siswa[] = SEED_STUDENTS.map((s, idx) => ({
+  id: s.id,
+  kelasId: s.kelasId,
+  nis: s.nis,
+  nisn: s.nisn,
+  nama: s.nama,
+  jenisKelamin: s.jk,
+  tempatLahir: 'Sumenep',
+  tanggalLahir: s.tglLahir,
+  agama: s.agama,
+  statusDalamKeluarga: 'Anak Kandung',
+  anakKe: String((idx % 2) + 1),
+  alamat: s.alamat,
+  nomorTelepon: '',
+  sekolahAsal: 'TK Tunas Harapan',
+  diterimaDiKelas: '1',
+  tanggalDiterima: `${2027 - s.tingkat}-07-17`,
+  namaAyah: s.ayah,
+  namaIbu: s.ibu,
+  alamatOrangTua: s.alamat,
+  teleponOrangTua: '',
+  pekerjaanAyah: s.kerjaAyah,
+  pekerjaanIbu: s.kerjaIbu,
+  dapodikPesertaDidikId: `pd-${s.nisn}`,
+}));
 
 function buildSampleNilai(): NilaiRapor[] {
   const now = new Date().toISOString();
-  const baseScores: Record<string, number[]> = {
-    'sis-1': [88, 90, 86, 84, 87, 91, 89, 82, 85],
-    'sis-2': [92, 91, 93, 88, 90, 88, 94, 89, 90],
-    'sis-3': [84, 85, 80, 76, 82, 92, 86, 78, 81],
-    'sis-4': [90, 89, 91, 93, 88, 86, 92, 94, 87],
-    'sis-5': [85, 83, 84, 81, 86, 90, 84, 80, 83],
-    'sis-6': [91, 92, 90, 87, 89, 88, 93, 88, 89],
-  };
-
   const result: NilaiRapor[] = [];
-  for (const siswa of DEFAULT_SISWA) {
+
+  DEFAULT_SISWA.forEach((siswa, sIdx) => {
     const kelas = DEFAULT_KELAS.find((k) => k.id === siswa.kelasId);
     const tingkat = kelas?.tingkat ?? 4;
-    const scores = baseScores[siswa.id] ?? [85, 85, 85, 85, 85, 85, 85, 85, 85];
+    const classMapel = getMapelForKelas(DEFAULT_MAPEL, siswa.kelasId);
 
-    DEFAULT_MAPEL.forEach((mpl, idx) => {
-      const target = scores[idx] ?? 85;
+    classMapel.forEach((mpl, mIdx) => {
+      const target = 78 + ((sIdx * 5 + mIdx * 3) % 17); // 78..94
       const s1 = Math.min(100, target - 2);
       const s2 = Math.min(100, target + 1);
       const s3 = Math.min(100, target);
@@ -333,9 +270,11 @@ function buildSampleNilai(): NilaiRapor[] {
       const sas = target;
       const nilaiAkhir = Math.round((s1 + s2 + s3 + s4 + sas) / 5);
 
-      const tpMatch = mpl.tpList.find((t) => t.tingkat === tingkat) ?? mpl.tpList[0];
-      const tpDesc = tpMatch
-        ? tpMatch.deskripsi
+      const activeTps = mpl.tpList.filter((t) => t.tingkat === tingkat && t.aktif !== false);
+      const tpFirst = activeTps[0] ?? mpl.tpList.find((t) => t.tingkat === tingkat);
+      const tpSecond = activeTps[1] ?? tpFirst;
+      const tpDesc = tpFirst
+        ? tpFirst.deskripsi
         : `menguasai kompetensi dasar mata pelajaran ${mpl.nama}`;
 
       result.push({
@@ -350,15 +289,18 @@ function buildSampleNilai(): NilaiRapor[] {
         sumatif4: s4,
         sas,
         nilaiAkhir,
+        tpOptimalIds: tpFirst ? [tpFirst.id] : [],
+        tpPerluPeningkatanIds: nilaiAkhir < 84 && tpSecond && tpSecond.id !== tpFirst?.id ? [tpSecond.id] : [],
         deskripsiTercapai: `Menunjukkan penguasaan yang baik dalam ${tpDesc}.`,
         deskripsiPerluBimbingan:
-          nilaiAkhir < 82
-            ? `Perlu pendampingan lebih lanjut dalam berlatih konsistensi pada materi ${mpl.nama}.`
-            : `Dapat meningkatkan ketelitian dalam latihan soal pemahaman lanjutan ${mpl.nama}.`,
+          nilaiAkhir < 84 && tpSecond
+            ? `Perlu pendampingan lebih lanjut dalam ${tpSecond.deskripsi}.`
+            : '',
         updatedAt: now,
       });
     });
-  }
+  });
+
   return result;
 }
 
@@ -369,121 +311,52 @@ function buildSampleCatatan(): CatatanSiswa[] {
   const sampleKokurikulerCukup =
     'Pada semester ini, ananda menunjukkan capaian yang cukup baik dalam penguatan profil lulusan, yang ditunjukkan melalui kegiatan kokurikuler Pohon Persahabatan. Pada dimensi keimanan dan ketakwaan terhadap Tuhan Yang Maha Esa, ananda berkembang dalam subdimensi hubungan dengan Tuhan Yang Maha Esa. Pada dimensi komunikasi, ananda berkembang dalam subdimensi berbicara.';
 
-  return [
-    {
-      id: '2026/2027__Ganjil__sis-1',
-      siswaId: 'sis-1',
+  return DEFAULT_SISWA.map((siswa, idx) => {
+    const kelas = DEFAULT_KELAS.find((k) => k.id === siswa.kelasId);
+    const tingkat = kelas?.tingkat ?? 4;
+    const isHigh = idx % 3 !== 2;
+
+    return {
+      id: `2026/2027__Ganjil__${siswa.id}`,
+      siswaId: siswa.id,
       tahunAjaran: '2026/2027',
       semester: 'Ganjil',
-      sakit: 1,
-      izin: 0,
+      sakit: idx % 4 === 0 ? 1 : 0,
+      izin: idx % 5 === 0 ? 1 : 0,
       tanpaKeterangan: 0,
       ekskul: [
-        { id: 'eks-1', nama: 'Pramuka', predikat: 'Sangat Baik', keterangan: 'Aktif dalam kegiatan, memiliki semangat yang baik dalam melakukan latihan kepramukaan.' },
-        { id: 'eks-2', nama: 'Baca Tulis Quran', predikat: 'Baik', keterangan: 'Sudah dapat membaca dan menghafal surat-surat pendek dengan baik dan lancar.' },
+        {
+          id: `eks-${siswa.id}-1`,
+          nama: 'Pramuka',
+          predikat: isHigh ? 'Sangat Baik' : 'Baik',
+          keterangan: isHigh
+            ? 'Aktif dan disiplin mengikuti latihan kepramukaan dengan semangat kerja sama yang baik.'
+            : 'Mengikuti kegiatan kepramukaan secara tertib.',
+        },
+        ...(idx % 2 === 0
+          ? [
+              {
+                id: `eks-${siswa.id}-2`,
+                nama: tingkat <= 2 ? 'Menggambar & Mewarnai' : 'Baca Tulis Quran',
+                predikat: 'Baik' as const,
+                keterangan:
+                  tingkat <= 2
+                    ? 'Menunjukkan kreativitas dan kerapian dalam berkarya.'
+                    : 'Sudah dapat membaca dan menghafal surat-surat pendek dengan baik.',
+              },
+            ]
+          : []),
       ],
-      kokurikuler: sampleKokurikulerBaik,
-      catatanWaliKelas: 'Tetap pertahankan pencapaianmu. Semangatmu dalam belajar dan hasil prestasimu mencerminkan sikap positif yang sangat dihargai!',
+      kokurikuler: isHigh ? sampleKokurikulerBaik : sampleKokurikulerCukup,
+      catatanWaliKelas: isHigh
+        ? 'Tetap pertahankan pencapaianmu. Semangatmu dalam belajar dan sikap santunmu sangat dihargai!'
+        : 'Terus tingkatkan semangat belajar dan ketelitian agar prestasi lebih gemilang di semester berikutnya.',
       statusNaikKelas: 'Proses Semester',
-      tinggiBadanCm: 136,
-      beratBadanKg: 31,
+      tinggiBadanCm: 112 + tingkat * 6 + (idx % 3),
+      beratBadanKg: 19 + tingkat * 3 + (idx % 2),
       updatedAt: now,
-    },
-    {
-      id: '2026/2027__Ganjil__sis-2',
-      siswaId: 'sis-2',
-      tahunAjaran: '2026/2027',
-      semester: 'Ganjil',
-      sakit: 0,
-      izin: 1,
-      tanpaKeterangan: 0,
-      ekskul: [
-        { id: 'eks-1', nama: 'Pramuka', predikat: 'Sangat Baik', keterangan: 'Disiplin dan mampu menjadi pemimpin regu dengan baik.' },
-        { id: 'eks-3', nama: 'Seni Tari Tradisional', predikat: 'Sangat Baik', keterangan: 'Menguasai gerak tari kreasi daerah dengan luwes dan percaya diri.' },
-      ],
-      kokurikuler: sampleKokurikulerBaik,
-      catatanWaliKelas: 'Tetap pertahankan pencapaianmu. Semangatmu dalam belajar dan hasil prestasimu mencerminkan sikap positif yang sangat dihargai!',
-      statusNaikKelas: 'Proses Semester',
-      tinggiBadanCm: 134,
-      beratBadanKg: 29,
-      updatedAt: now,
-    },
-    {
-      id: '2026/2027__Ganjil__sis-3',
-      siswaId: 'sis-3',
-      tahunAjaran: '2026/2027',
-      semester: 'Ganjil',
-      sakit: 2,
-      izin: 1,
-      tanpaKeterangan: 0,
-      ekskul: [
-        { id: 'eks-1', nama: 'Pramuka', predikat: 'Baik', keterangan: 'Mengikuti kegiatan kepramukaan secara tertib.' },
-        { id: 'eks-4', nama: 'Pencak Silat', predikat: 'Sangat Baik', keterangan: 'Terampil mempraktikkan jurus dasar dan menjunjung kedisiplinan.' },
-      ],
-      kokurikuler: sampleKokurikulerCukup,
-      catatanWaliKelas: 'Dorong semangat belajarmu ke tingkat yang lebih tinggi agar prestasi gemilang bisa kamu raih di masa depan.',
-      statusNaikKelas: 'Proses Semester',
-      tinggiBadanCm: 139,
-      beratBadanKg: 34,
-      updatedAt: now,
-    },
-    {
-      id: '2026/2027__Ganjil__sis-4',
-      siswaId: 'sis-4',
-      tahunAjaran: '2026/2027',
-      semester: 'Ganjil',
-      sakit: 0,
-      izin: 0,
-      tanpaKeterangan: 0,
-      ekskul: [
-        { id: 'eks-1', nama: 'Pramuka', predikat: 'Sangat Baik', keterangan: 'Hadir penuh dan bertanggung jawab dalam tugas kelompok.' },
-        { id: 'eks-5', nama: 'English Club', predikat: 'Sangat Baik', keterangan: 'Mampu berkomunikasi dengan kosakata bahasa Inggris secara percaya diri.' },
-      ],
-      kokurikuler: sampleKokurikulerBaik,
-      catatanWaliKelas: 'Tetap pertahankan pencapaianmu. Rasa ingin tahu dan ketekunanmu dalam belajar patut dibanggakan!',
-      statusNaikKelas: 'Proses Semester',
-      tinggiBadanCm: 135,
-      beratBadanKg: 30,
-      updatedAt: now,
-    },
-    {
-      id: '2026/2027__Ganjil__sis-5',
-      siswaId: 'sis-5',
-      tahunAjaran: '2026/2027',
-      semester: 'Ganjil',
-      sakit: 1,
-      izin: 1,
-      tanpaKeterangan: 0,
-      ekskul: [
-        { id: 'eks-1', nama: 'Pramuka', predikat: 'Baik', keterangan: 'Aktif mengikuti latihan mingguan.' },
-      ],
-      kokurikuler: sampleKokurikulerBaik,
-      catatanWaliKelas: 'Dorong semangat belajarmu ke tingkat yang lebih tinggi agar prestasi gemilang bisa kamu raih di masa depan.',
-      statusNaikKelas: 'Proses Semester',
-      tinggiBadanCm: 143,
-      beratBadanKg: 36,
-      updatedAt: now,
-    },
-    {
-      id: '2026/2027__Ganjil__sis-6',
-      siswaId: 'sis-6',
-      tahunAjaran: '2026/2027',
-      semester: 'Ganjil',
-      sakit: 0,
-      izin: 0,
-      tanpaKeterangan: 0,
-      ekskul: [
-        { id: 'eks-1', nama: 'Pramuka', predikat: 'Sangat Baik', keterangan: 'Menjadi teladan kedisiplinan di barung/regunya.' },
-        { id: 'eks-6', nama: 'Dokter Kecil / UKS', predikat: 'Sangat Baik', keterangan: 'Sigap membantu kegiatan kesehatan sekolah.' },
-      ],
-      kokurikuler: sampleKokurikulerBaik,
-      catatanWaliKelas: 'Tetap pertahankan pencapaianmu. Semangatmu dalam belajar dan membantu teman sangat menginspirasi!',
-      statusNaikKelas: 'Proses Semester',
-      tinggiBadanCm: 141,
-      beratBadanKg: 33,
-      updatedAt: now,
-    },
-  ];
+    };
+  });
 }
 
 export const DEFAULT_DAPODIK_CONFIG: DapodikConfig = {
@@ -504,7 +377,11 @@ export function createInitialSnapshot(): ERaporDatabaseSnapshot {
     sekolah: { ...DEFAULT_SEKOLAH },
     kelas: DEFAULT_KELAS.map((k) => ({ ...k })),
     siswa: DEFAULT_SISWA.map((s) => ({ ...s })),
-    mapel: DEFAULT_MAPEL.map((m) => ({ ...m, tpList: m.tpList.map((t) => ({ ...t })) })),
+    mapel: DEFAULT_MAPEL.map((m) => ({
+      ...m,
+      kelasIds: m.kelasIds ? [...m.kelasIds] : undefined,
+      tpList: m.tpList.map((t) => ({ ...t })),
+    })),
     nilai: buildSampleNilai(),
     catatan: buildSampleCatatan(),
     dapodikConfig: { ...DEFAULT_DAPODIK_CONFIG },
@@ -527,7 +404,11 @@ export function createEmptySnapshot(): ERaporDatabaseSnapshot {
     },
     kelas: [],
     siswa: [],
-    mapel: DEFAULT_MAPEL.map((m) => ({ ...m, tpList: m.tpList.map((t) => ({ ...t })) })),
+    mapel: DEFAULT_MAPEL.map((m) => ({
+      ...m,
+      kelasIds: undefined,
+      tpList: m.tpList.map((t) => ({ ...t })),
+    })),
     nilai: [],
     catatan: [],
     dapodikConfig: { ...DEFAULT_DAPODIK_CONFIG, npsn: '' },

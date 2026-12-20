@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import type { ActiveTab, ERaporDatabaseSnapshot } from '../types/erapor';
 import { calculateClassProgress } from '../utils/gradeHelpers';
+import { getMapelForKelas } from '../utils/mapelHelpers';
 
 interface RingkasanViewProps {
   snapshot: ERaporDatabaseSnapshot;
@@ -27,10 +28,19 @@ export function RingkasanView({ snapshot, storageEngine, onNavigate }: Ringkasan
   const totalSiswa = siswa.length;
   const totalKelas = kelas.length;
   const totalTp = mapel.reduce((acc, m) => acc + m.tpList.length, 0);
-  const activeNilai = nilai.filter(
-    (n) => n.tahunAjaran === sekolah.tahunAjaran && n.semester === sekolah.semester && n.nilaiAkhir > 0
-  );
-  const expectedTotal = totalSiswa * mapel.length;
+  const activeNilai = nilai.filter((n) => {
+    if (n.tahunAjaran !== sekolah.tahunAjaran || n.semester !== sekolah.semester || n.nilaiAkhir <= 0) {
+      return false;
+    }
+    const owner = siswa.find((s) => s.id === n.siswaId);
+    if (!owner) return false;
+    return getMapelForKelas(mapel, owner.kelasId).some((m) => m.id === n.mapelId);
+  });
+  const expectedTotal = kelas.reduce((acc, k) => {
+    const countSiswa = siswa.filter((s) => s.kelasId === k.id).length;
+    const countMapel = getMapelForKelas(mapel, k.id).length;
+    return acc + countSiswa * countMapel;
+  }, 0);
   const progressPct = expectedTotal > 0 ? Math.round((activeNilai.length / expectedTotal) * 100) : 0;
 
   const locationLine = [sekolah.kecamatan, sekolah.kabupatenKota].filter(Boolean).join(', ');

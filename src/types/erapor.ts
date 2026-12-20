@@ -2,6 +2,12 @@ export type SemesterType = 'Ganjil' | 'Genap';
 export type KurikulumType = 'Kurikulum Merdeka' | 'Kurikulum 2013';
 export type FaseType = 'A' | 'B' | 'C';
 
+export interface SemesterPeriod {
+  tahunAjaran: string;
+  semester: SemesterType;
+  tanggalRapor?: string;
+}
+
 export interface SekolahInfo {
   id: 'primary';
   namaSekolah: string;
@@ -21,6 +27,7 @@ export interface SekolahInfo {
   nipWaliKelasUtama?: string;
   tahunAjaran: string;
   semester: SemesterType;
+  daftarSemester?: SemesterPeriod[];
   kurikulum: KurikulumType;
   tempatTerbit: string;
   tanggalRapor: string;
@@ -73,6 +80,8 @@ export interface TujuanPembelajaran {
   tingkat: number;
   kode: string;
   deskripsi: string;
+  /** Jika true atau undefined, TP dicentang dan muncul di menu Input Nilai Rapor. */
+  aktif?: boolean;
 }
 
 export interface MataPelajaran {
@@ -83,6 +92,12 @@ export interface MataPelajaran {
   urutan: number;
   kktp: number;
   tpList: TujuanPembelajaran[];
+  /** Daftar kelas tempat mapel ini aktif. Jika undefined, berlaku untuk semua kelas. */
+  kelasIds?: string[];
+  /** KKTP khusus per kelas (key = kelas.id) */
+  kktpPerKelas?: Record<string, number>;
+  /** Urutan tampil rapor khusus per kelas (key = kelas.id) */
+  urutanPerKelas?: Record<string, number>;
 }
 
 export interface NilaiRapor {
@@ -176,6 +191,7 @@ export interface ERaporDatabaseSnapshot {
 export type ActiveTab =
   | 'ringkasan'
   | 'sekolah'
+  | 'rombel'
   | 'mapel'
   | 'tp'
   | 'siswa'

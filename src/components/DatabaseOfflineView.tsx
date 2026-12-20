@@ -6,6 +6,7 @@ import {
   validateImportedSnapshot,
 } from '../db/localDb';
 import type { ERaporDatabaseSnapshot } from '../types/erapor';
+import { KemdikdasmenRestoreCard } from './KemdikdasmenRestoreCard';
 
 interface DatabaseOfflineViewProps {
   snapshot: ERaporDatabaseSnapshot;
@@ -140,6 +141,13 @@ export function DatabaseOfflineView({
         </div>
       </div>
 
+      {/* Restore Backup e-Rapor Kemendikdasmen */}
+      <KemdikdasmenRestoreCard
+        snapshot={snapshot}
+        onRestoreSnapshot={onRestoreSnapshot}
+        onNotice={setNotice}
+      />
+
       {/* Backup & Restore ke Disk PC */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
         <div className="rounded-xl border border-slate-200 bg-white p-6 space-y-4">
@@ -191,7 +199,7 @@ export function DatabaseOfflineView({
               <p className="text-xs font-medium text-amber-900">
                 {confirmMode === 'empty'
                   ? 'Seluruh data kelas, siswa, dan nilai saat ini akan dihapus agar Anda dapat memulai database kosong. Lanjutkan?'
-                  : 'Data saat ini akan diganti dengan data contoh UPTD SDN Pasongsongan 1. Lanjutkan?'}
+                  : 'Data saat ini akan diganti dengan data contoh SD lengkap (Kelas 1–6, 18 siswa, mapel per fase, dan bank TP Kurikulum Merdeka). Lanjutkan?'}
               </p>
               <div className="flex items-center gap-2">
                 <button

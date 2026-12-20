@@ -57,8 +57,9 @@ export function NilaiView({
 
   const relevantTps: TujuanPembelajaran[] = (() => {
     if (!activeMapel || !activeKelas) return [];
-    const byTingkat = activeMapel.tpList.filter((t) => t.tingkat === activeKelas.tingkat);
-    return byTingkat.length > 0 ? byTingkat : activeMapel.tpList;
+    return activeMapel.tpList.filter(
+      (t) => t.tingkat === activeKelas.tingkat && t.aktif !== false
+    );
   })();
 
   const getOrCreateEntry = (siswaId: string): NilaiRapor => {
@@ -213,8 +214,9 @@ export function NilaiView({
     const nextTp: TujuanPembelajaran = {
       id: `tp-${Date.now()}`,
       tingkat: activeKelas.tingkat,
-      kode: `TP.${activeKelas.tingkat}.${activeMapel.tpList.length + 1}`,
+      kode: `TP.${activeKelas.tingkat}.${activeMapel.tpList.filter((t) => t.tingkat === activeKelas.tingkat).length + 1}`,
       deskripsi: newTpText.trim(),
+      aktif: true,
     };
     onSaveMapelList(
       mapelList.map((m) =>
@@ -392,7 +394,7 @@ export function NilaiView({
               required
               value={newTpText}
               onChange={(e) => setNewTpText(e.target.value)}
-              placeholder={`Tuliskan Tujuan Pembelajaran baru untuk ${activeMapel.nama} (Kelas ${activeKelas.tingkat})...`}
+              placeholder={`Tuliskan Tujuan Pembelajaran baru untuk ${activeMapel.nama} (${activeKelas.nama})...`}
               className="flex-1 rounded border border-slate-300 bg-white px-3 py-1.5 text-sm text-slate-900 focus:border-[#0f4494] focus:outline-none"
             />
             <div className="flex items-center gap-2 shrink-0">
@@ -486,8 +488,8 @@ export function NilaiView({
                       </td>
                       <td className="border border-slate-300 px-3 py-3">
                         {relevantTps.length === 0 ? (
-                          <span className="text-xs text-slate-400">
-                            Belum ada TP untuk mapel ini.
+                          <span className="text-xs text-amber-700">
+                            Belum ada TP yang dicentang untuk kelas &amp; mapel ini. Centang TP di menu Tujuan Pembelajaran.
                           </span>
                         ) : (
                           <div className="space-y-2">
@@ -510,8 +512,8 @@ export function NilaiView({
                       </td>
                       <td className="border border-slate-300 px-3 py-3">
                         {relevantTps.length === 0 ? (
-                          <span className="text-xs text-slate-400">
-                            Belum ada TP untuk mapel ini.
+                          <span className="text-xs text-amber-700">
+                            Belum ada TP yang dicentang di menu Tujuan Pembelajaran.
                           </span>
                         ) : (
                           <div className="space-y-2">

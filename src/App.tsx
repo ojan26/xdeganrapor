@@ -19,6 +19,7 @@ import {
   FileText,
   GraduationCap,
   Heart,
+  Layers,
   LayoutDashboard,
   Library,
   Link2,
@@ -44,6 +45,7 @@ import { CetakLegerView } from './components/CetakLegerView';
 import { CetakRaporView } from './components/CetakRaporView';
 import { DapodikView } from './components/DapodikView';
 import { DatabaseOfflineView } from './components/DatabaseOfflineView';
+import { DataRombelView } from './components/DataRombelView';
 import { ImportNilaiView } from './components/ImportNilaiView';
 import { KokurikulerView } from './components/KokurikulerView';
 import { MataPelajaranView } from './components/MataPelajaranView';
@@ -55,6 +57,7 @@ import {
 import { NilaiView } from './components/NilaiView';
 import { RingkasanView } from './components/RingkasanView';
 import { SekolahKelasView } from './components/SekolahKelasView';
+import { SemesterSwitcher } from './components/SemesterSwitcher';
 import { SiswaView } from './components/SiswaView';
 import { TujuanPembelajaranView } from './components/TujuanPembelajaranView';
 import { TutWuriLogo } from './components/TutWuriLogo';
@@ -65,6 +68,7 @@ import {
   resetToSampleDatabase,
   saveOfflineDatabase,
 } from './db/localDb';
+import { getMapelForKelas } from './utils/mapelHelpers';
 import type {
   ActiveTab,
   CatatanSiswa,
@@ -75,12 +79,14 @@ import type {
   MataPelajaran,
   NilaiRapor,
   SekolahInfo,
+  SemesterPeriod,
   Siswa,
 } from './types/erapor';
 
 const TAB_LABELS: Record<ActiveTab, string> = {
   ringkasan: 'Ringkasan',
   sekolah: 'Profile',
+  rombel: 'Data Rombel',
   mapel: 'Data Mata Pelajaran',
   tp: 'Tujuan Pembelajaran',
   siswa: 'Data Siswa',
@@ -182,6 +188,119 @@ export default function App() {
     });
   };
 
+  const upsertSemesterList = (
+    currentList: SemesterPeriod[] | undefined,
+    items: SemesterPeriod[]
+  ): SemesterPeriod[] => {
+    const map = new Map<string, SemesterPeriod>();
+    for (const entry of currentList ?? []) {
+      const ta = entry.tahunAjaran.trim();
+      if (!ta) continue;
+      map.set(`${ta}__${entry.semester}`, {
+        tahunAjaran: ta,
+        semester: entry.semester,
+        tanggalRapor: entry.tanggalRapor,
+      });
+    }
+    for (const entry of items) {
+      const ta = entry.tahunAjaran.trim();
+      if (!ta) continue;
+      const key = `${ta}__${entry.semester}`;
+      const prev = map.get(key);
+      map.set(key, {
+        tahunAjaran: ta,
+        semester: entry.semester,
+        tanggalRapor: entry.tanggalRapor ?? prev?.tanggalRapor,
+      });
+    }
+    return Array.from(map.values());
+  };
+
+  const handleSwitchSemester = (period: SemesterPeriod) => {
+    if (!snapshot) return;
+    const targetTa = period.tahunAjaran.trim();
+    if (!targetTa) return;
+    if (
+      snapshot.sekolah.tahunAjaran === targetTa &&
+      snapshot.sekolah.semester === period.semester
+    ) {
+      return;
+    }
+
+    const updatedList = upsertSemesterList(snapshot.sekolah.daftarSemester, [
+      {
+        tahunAjaran: snapshot.sekolah.tahunAjaran,
+        semester: snapshot.sekolah.semester,
+        tanggalRapor: snapshot.sekolah.tanggalRapor,
+      },
+      {
+        tahunAjaran: targetTa,
+        semester: period.semester,
+        tanggalRapor: period.tanggalRapor,
+      },
+    ]);
+
+    const savedTarget = updatedList.find(
+      (p) => p.tahunAjaran === targetTa && p.semester === period.semester
+    );
+
+    persistSnapshot({
+      ...snapshot,
+      sekolah: {
+        ...snapshot.sekolah,
+        tahunAjaran: targetTa,
+        semester: period.semester,
+        tanggalRapor: savedTarget?.tanggalRapor ?? snapshot.sekolah.tanggalRapor,
+        daftarSemester: updatedList,
+      },
+    });
+  };
+
+  const handleAddSemester = (period: SemesterPeriod) => {
+    if (!snapshot) return;
+    const targetTa = period.tahunAjaran.trim();
+    if (!targetTa) return;
+
+    const updatedList = upsertSemesterList(snapshot.sekolah.daftarSemester, [
+      {
+        tahunAjaran: snapshot.sekolah.tahunAjaran,
+        semester: snapshot.sekolah.semester,
+        tanggalRapor: snapshot.sekolah.tanggalRapor,
+      },
+      {
+        tahunAjaran: targetTa,
+        semester: period.semester,
+        tanggalRapor: period.tanggalRapor,
+      },
+    ]);
+
+    persistSnapshot({
+      ...snapshot,
+      sekolah: {
+        ...snapshot.sekolah,
+        tahunAjaran: targetTa,
+        semester: period.semester,
+        tanggalRapor: period.tanggalRapor ?? snapshot.sekolah.tanggalRapor,
+        daftarSemester: updatedList,
+      },
+    });
+  };
+
+  const handleRemoveSemester = (period: SemesterPeriod) => {
+    if (!snapshot) return;
+    const targetTa = period.tahunAjaran.trim();
+    const filtered = (snapshot.sekolah.daftarSemester ?? []).filter(
+      (p) => !(p.tahunAjaran.trim() === targetTa && p.semester === period.semester)
+    );
+    persistSnapshot({
+      ...snapshot,
+      sekolah: {
+        ...snapshot.sekolah,
+        daftarSemester: filtered,
+      },
+    });
+  };
+
   const handleNavigate = (tab: ActiveTab, kelasId?: string) => {
     if (kelasId) {
       setSelectedKelasId(kelasId);
@@ -250,7 +369,7 @@ export default function App() {
       ? selectedKelasId
       : snapshot.kelas[0]?.id ?? '';
 
-  const activeKelas = snapshot.kelas.find((k) => k.id === effectiveKelasId);
+  const activeKelasMapel = getMapelForKelas(snapshot.mapel, effectiveKelasId);
 
   const schoolLocation = [snapshot.sekolah.kecamatan, snapshot.sekolah.kabupatenKota]
     .filter(Boolean)
@@ -260,10 +379,6 @@ export default function App() {
     snapshot.sekolah.waliKelasUtama ||
     snapshot.sekolah.kepalaSekolah ||
     'Admin Sekolah';
-  const userInitial = userDisplayName.trim().charAt(0).toUpperCase() || 'A';
-  const userRoleLabel = activeKelas
-    ? `${activeKelas.nama} · ${snapshot.kelas.length > 1 ? `${snapshot.kelas.length} Kelas` : snapshot.sekolah.tahunAjaran}`
-    : `ADMIN · ${snapshot.sekolah.semester} ${snapshot.sekolah.tahunAjaran}`;
 
   return (
     <div className="portal-dot-bg min-h-screen text-slate-900 flex flex-col lg:flex-row">
@@ -336,6 +451,17 @@ export default function App() {
             <span className="flex items-center gap-3 min-w-0">
               <Contact className="h-4 w-4 shrink-0" />
               <span className="truncate">Profile</span>
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => handleNavigate('rombel')}
+            className={simpleItemClass(activeTab === 'rombel')}
+          >
+            <span className="flex items-center gap-3 min-w-0">
+              <Layers className="h-4 w-4 shrink-0" />
+              <span className="truncate">Data Rombel</span>
             </span>
           </button>
 
@@ -686,24 +812,19 @@ export default function App() {
               <span className="sr-only sm:hidden">Backup</span>
             </button>
 
-            <div className="hidden md:flex items-center gap-1.5 text-xs font-semibold text-emerald-700 whitespace-nowrap">
+            <div className="hidden xl:flex items-center gap-1.5 text-xs font-semibold text-emerald-700 whitespace-nowrap">
               <WifiOff className="h-3.5 w-3.5" />
               <span>Tersimpan Lokal</span>
             </div>
 
-            <div className="hidden lg:flex items-center gap-2.5 border-l border-slate-200 pl-3">
-              <div className="text-right leading-tight">
-                <p className="text-[12px] font-semibold text-slate-900 max-w-[170px] truncate">
-                  {userDisplayName}
-                </p>
-                <p className="text-[10px] font-bold uppercase tracking-wide text-amber-600">
-                  {userRoleLabel}
-                </p>
-              </div>
-              <div className="flex h-9 w-9 items-center justify-center rounded-full bg-[#e8f0fe] text-xs font-bold text-[#0f4494]">
-                {userInitial}
-              </div>
-            </div>
+            <SemesterSwitcher
+              sekolah={snapshot.sekolah}
+              nilai={snapshot.nilai}
+              catatan={snapshot.catatan}
+              onSwitchSemester={handleSwitchSemester}
+              onAddSemester={handleAddSemester}
+              onRemoveSemester={handleRemoveSemester}
+            />
           </div>
         </header>
 
@@ -741,9 +862,27 @@ export default function App() {
               />
             )}
 
+            {activeTab === 'rombel' && (
+              <DataRombelView
+                sekolah={snapshot.sekolah}
+                kelasList={snapshot.kelas}
+                siswaList={snapshot.siswa}
+                selectedKelasId={effectiveKelasId}
+                onSelectKelas={setSelectedKelasId}
+                onSaveKelasList={(kelas: Kelas[]) => persistSnapshot({ ...snapshot, kelas })}
+                onSaveSiswaList={(siswa: Siswa[]) => persistSnapshot({ ...snapshot, siswa })}
+                onSaveKelasAndSiswa={(kelas: Kelas[], siswa: Siswa[]) =>
+                  persistSnapshot({ ...snapshot, kelas, siswa })
+                }
+              />
+            )}
+
             {activeTab === 'mapel' && (
               <MataPelajaranView
+                kelasList={snapshot.kelas}
                 mapelList={snapshot.mapel}
+                selectedKelasId={effectiveKelasId}
+                onSelectKelas={setSelectedKelasId}
                 onSaveMapelList={(mapel: MataPelajaran[]) => persistSnapshot({ ...snapshot, mapel })}
                 onOpenTp={(mapelId: string) => {
                   setTpInitialMapelId(mapelId);
@@ -756,6 +895,8 @@ export default function App() {
               <TujuanPembelajaranView
                 kelasList={snapshot.kelas}
                 mapelList={snapshot.mapel}
+                selectedKelasId={effectiveKelasId}
+                onSelectKelas={setSelectedKelasId}
                 initialMapelId={tpInitialMapelId}
                 onSaveMapelList={(mapel: MataPelajaran[]) => persistSnapshot({ ...snapshot, mapel })}
               />
@@ -776,12 +917,18 @@ export default function App() {
                 sekolah={snapshot.sekolah}
                 kelasList={snapshot.kelas}
                 siswaList={snapshot.siswa}
-                mapelList={snapshot.mapel}
+                mapelList={activeKelasMapel}
                 nilaiList={snapshot.nilai}
                 selectedKelasId={effectiveKelasId}
                 onSelectKelas={setSelectedKelasId}
                 onSaveNilaiList={(nilai: NilaiRapor[]) => persistSnapshot({ ...snapshot, nilai })}
-                onSaveMapelList={(mapel: MataPelajaran[]) => persistSnapshot({ ...snapshot, mapel })}
+                onSaveMapelList={(updatedClassMapel: MataPelajaran[]) => {
+                  const tpMap = new Map(updatedClassMapel.map((m) => [m.id, m.tpList]));
+                  const merged = snapshot.mapel.map((m) =>
+                    tpMap.has(m.id) ? { ...m, tpList: tpMap.get(m.id)! } : m
+                  );
+                  persistSnapshot({ ...snapshot, mapel: merged });
+                }}
               />
             )}
 
@@ -790,7 +937,7 @@ export default function App() {
                 sekolah={snapshot.sekolah}
                 kelasList={snapshot.kelas}
                 siswaList={snapshot.siswa}
-                mapelList={snapshot.mapel}
+                mapelList={activeKelasMapel}
                 nilaiList={snapshot.nilai}
                 selectedKelasId={effectiveKelasId}
                 onSelectKelas={setSelectedKelasId}
@@ -803,7 +950,7 @@ export default function App() {
                 sekolah={snapshot.sekolah}
                 kelasList={snapshot.kelas}
                 siswaList={snapshot.siswa}
-                mapelList={snapshot.mapel}
+                mapelList={activeKelasMapel}
                 nilaiList={snapshot.nilai}
                 selectedKelasId={effectiveKelasId}
                 onSelectKelas={setSelectedKelasId}
@@ -875,7 +1022,7 @@ export default function App() {
                 sekolah={snapshot.sekolah}
                 kelasList={snapshot.kelas}
                 siswaList={snapshot.siswa}
-                mapelList={snapshot.mapel}
+                mapelList={activeKelasMapel}
                 nilaiList={snapshot.nilai}
                 selectedKelasId={effectiveKelasId}
                 onSelectKelas={setSelectedKelasId}
@@ -887,7 +1034,7 @@ export default function App() {
                 sekolah={snapshot.sekolah}
                 kelasList={snapshot.kelas}
                 siswaList={snapshot.siswa}
-                mapelList={snapshot.mapel}
+                mapelList={activeKelasMapel}
                 nilaiList={snapshot.nilai}
                 selectedKelasId={effectiveKelasId}
                 onSelectKelas={setSelectedKelasId}
@@ -915,7 +1062,7 @@ export default function App() {
                 sekolah={snapshot.sekolah}
                 kelasList={snapshot.kelas}
                 siswaList={snapshot.siswa}
-                mapelList={snapshot.mapel}
+                mapelList={activeKelasMapel}
                 nilaiList={snapshot.nilai}
                 catatanList={snapshot.catatan}
                 selectedKelasId={effectiveKelasId}
@@ -928,7 +1075,7 @@ export default function App() {
                 sekolah={snapshot.sekolah}
                 kelasList={snapshot.kelas}
                 siswaList={snapshot.siswa}
-                mapelList={snapshot.mapel}
+                mapelList={activeKelasMapel}
                 nilaiList={snapshot.nilai}
                 catatanList={snapshot.catatan}
                 selectedKelasId={effectiveKelasId}

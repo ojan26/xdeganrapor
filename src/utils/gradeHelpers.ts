@@ -7,6 +7,7 @@ import type {
   SemesterType,
   Siswa,
 } from '../types/erapor';
+import { getMapelForKelas } from './mapelHelpers';
 
 export function computeNilaiAkhir(
   s1: number | null,
@@ -47,8 +48,14 @@ export function generateDeskripsiOtomatis(
   mapel: MataPelajaran,
   tingkat: number
 ): { tercapai: string; perluBimbingan: string } {
-  const relevantTps = mapel.tpList.filter((t) => t.tingkat === tingkat);
-  const tps = relevantTps.length > 0 ? relevantTps : mapel.tpList;
+  const activeByTingkat = mapel.tpList.filter((t) => t.tingkat === tingkat && t.aktif !== false);
+  const byTingkat = mapel.tpList.filter((t) => t.tingkat === tingkat);
+  const tps =
+    activeByTingkat.length > 0
+      ? activeByTingkat
+      : byTingkat.length > 0
+      ? byTingkat
+      : mapel.tpList;
   const firstTp = tps[0]?.deskripsi ?? `memahami materi pokok ${mapel.nama}`;
 
   if (nilaiAkhir >= 80) {
@@ -146,13 +153,16 @@ export function calculateClassProgress(
 } {
   const studentsInClass = siswaList.filter((s) => s.kelasId === kelas.id);
   const studentIds = new Set(studentsInClass.map((s) => s.id));
-  const expectedEntries = studentsInClass.length * mapelList.length;
+  const classMapel = getMapelForKelas(mapelList, kelas.id);
+  const classMapelIds = new Set(classMapel.map((m) => m.id));
+  const expectedEntries = studentsInClass.length * classMapel.length;
 
   const matchingNilai = nilaiList.filter(
     (n) =>
       n.tahunAjaran === tahunAjaran &&
       n.semester === semester &&
       studentIds.has(n.siswaId) &&
+      classMapelIds.has(n.mapelId) &&
       n.nilaiAkhir > 0
   );
 
