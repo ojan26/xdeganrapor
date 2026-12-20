@@ -19,6 +19,7 @@ import {
   FileText,
   GraduationCap,
   Heart,
+  KeyRound,
   Layers,
   LayoutDashboard,
   Library,
@@ -30,7 +31,9 @@ import {
   WifiOff,
   X,
 } from 'lucide-react';
+import { ActivationModal } from './components/ActivationModal';
 import { DonasiBannerCard, DonasiModal } from './components/DonasiModal';
+import { GeneratorKodeView } from './components/GeneratorKodeView';
 import {
   OfflineIndicator,
   PWA_DISMISS_KEY,
@@ -39,6 +42,14 @@ import {
 } from './components/PWAInstallModal';
 import { WhatsAppFloatingWidget } from './components/WhatsAppChatButton';
 import { usePWAInstall } from './hooks/usePWAInstall';
+import {
+  clearStoredActivation,
+  isOwnerNpsn,
+  normalizeNpsnClient,
+  readStoredActivation,
+  verifyActivationOnline,
+  type StoredActivation,
+} from './services/activationService';
 import { AbsensiEkskulView } from './components/AbsensiEkskulView';
 import { CetakCoverView } from './components/CetakCoverView';
 import { CetakLegerView } from './components/CetakLegerView';
@@ -106,6 +117,7 @@ const TAB_LABELS: Record<ActiveTab, string> = {
   cetak: 'Cetak Rapor PDF',
   dapodik: 'Koneksi Dapodik',
   database: 'Database Offline',
+  generator_kode: 'Generator Kode Aktivasi',
 };
 
 export default function App() {
@@ -117,6 +129,10 @@ export default function App() {
   const [tpInitialMapelId, setTpInitialMapelId] = useState<string>('');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [donasiOpen, setDonasiOpen] = useState(false);
+  const [activationModalOpen, setActivationModalOpen] = useState(false);
+  const [storedActivation, setStoredActivation] = useState<StoredActivation | null>(() =>
+    readStoredActivation()
+  );
   const [pwaModalOpen, setPwaModalOpen] = useState(false);
   const pwa = usePWAInstall();
 
@@ -137,6 +153,32 @@ export default function App() {
       mounted = false;
     };
   }, []);
+
+  // Re-verify stored activation online whenever NPSN changes (graceful offline fallback)
+  const currentSchoolNpsn = normalizeNpsnClient(snapshot?.sekolah.npsn);
+  useEffect(() => {
+    if (!currentSchoolNpsn || !storedActivation) return;
+    if (storedActivation.npsn !== currentSchoolNpsn) return;
+    let cancelled = false;
+    verifyActivationOnline(currentSchoolNpsn, storedActivation.code).then((res) => {
+      if (cancelled) return;
+      if (!res.offline && !res.valid) {
+        clearStoredActivation();
+        setStoredActivation(null);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentSchoolNpsn]);
+
+  // If user switches away from owner NPSN while viewing generator, return to Ringkasan
+  useEffect(() => {
+    if (activeTab === 'generator_kode' && snapshot && !isOwnerNpsn(snapshot.sekolah.npsn)) {
+      setActiveTab('ringkasan');
+    }
+  }, [activeTab, snapshot]);
 
   useEffect(() => {
     if (pwa.isInstalled) return;
@@ -374,11 +416,6 @@ export default function App() {
   const schoolLocation = [snapshot.sekolah.kecamatan, snapshot.sekolah.kabupatenKota]
     .filter(Boolean)
     .join(', ');
-
-  const userDisplayName =
-    snapshot.sekolah.waliKelasUtama ||
-    snapshot.sekolah.kepalaSekolah ||
-    'Admin Sekolah';
 
   return (
     <div className="portal-dot-bg min-h-screen text-slate-900 flex flex-col lg:flex-row">
@@ -705,12 +742,24 @@ export default function App() {
               <span className="truncate">Database Offline</span>
             </span>
           </button>
+
+          {isOwnerNpsn(snapshot.sekolah.npsn) && (
+            <button
+              type="button"
+              onClick={() => handleNavigate('generator_kode')}
+              className={simpleItemClass(activeTab === 'generator_kode')}
+            >
+              <span className="flex items-center gap-3 min-w-0">
+                <KeyRound className="h-4 w-4 shrink-0 text-amber-300" />
+                <span className="truncate">Generator Kode</span>
+              </span>
+            </button>
+          )}
         </nav>
 
         {/* Bottom Profile & Quick Actions */}
         <div className="border-t border-white/10 bg-black/15 p-3.5 space-y-2.5">
           <div className="min-w-0 leading-snug">
-            <p className="truncate text-[12px] font-semibold text-white">{userDisplayName}</p>
             <p className="truncate text-[10.5px] text-blue-200/75">
               {snapshot.sekolah.namaSekolah} · {storageEngine}
             </p>
@@ -898,6 +947,12 @@ export default function App() {
                 selectedKelasId={effectiveKelasId}
                 onSelectKelas={setSelectedKelasId}
                 initialMapelId={tpInitialMapelId}
+                isActivated={Boolean(
+                  storedActivation &&
+                    currentSchoolNpsn &&
+                    storedActivation.npsn === currentSchoolNpsn
+                )}
+                onOpenActivation={() => setActivationModalOpen(true)}
                 onSaveMapelList={(mapel: MataPelajaran[]) => persistSnapshot({ ...snapshot, mapel })}
               />
             )}
@@ -986,6 +1041,12 @@ export default function App() {
                       : 'kokurikuler_deskripsi'
                   )
                 }
+                isActivated={Boolean(
+                  storedActivation &&
+                    currentSchoolNpsn &&
+                    storedActivation.npsn === currentSchoolNpsn
+                )}
+                onOpenActivation={() => setActivationModalOpen(true)}
               />
             )}
 
@@ -1141,10 +1202,49 @@ export default function App() {
                 }}
               />
             )}
+
+            {activeTab === 'generator_kode' && (
+              <GeneratorKodeView
+                currentNpsn={snapshot.sekolah.npsn}
+                currentNamaSekolah={snapshot.sekolah.namaSekolah}
+                onSelfActivated={(npsn, code) =>
+                  setStoredActivation({
+                    npsn,
+                    code,
+                    verifiedAt: new Date().toISOString(),
+                  })
+                }
+              />
+            )}
           </div>
         </main>
       </div>
 
+      <ActivationModal
+        open={activationModalOpen}
+        onClose={() => setActivationModalOpen(false)}
+        namaSekolah={snapshot.sekolah.namaSekolah}
+        npsn={snapshot.sekolah.npsn}
+        isActivated={Boolean(
+          storedActivation &&
+            currentSchoolNpsn &&
+            storedActivation.npsn === currentSchoolNpsn
+        )}
+        activatedCode={
+          storedActivation && storedActivation.npsn === currentSchoolNpsn
+            ? storedActivation.code
+            : undefined
+        }
+        onActivated={(npsn, code) =>
+          setStoredActivation({
+            npsn,
+            code,
+            verifiedAt: new Date().toISOString(),
+          })
+        }
+        onGoToProfile={() => handleNavigate('sekolah')}
+        onOpenDonasi={() => setDonasiOpen(true)}
+      />
       <DonasiModal open={donasiOpen} onClose={() => setDonasiOpen(false)} />
       <PWAInstallModal
         open={pwaModalOpen}

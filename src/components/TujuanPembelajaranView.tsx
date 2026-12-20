@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
   CheckSquare,
+  KeyRound,
+  Lock,
   Pencil,
   Plus,
   Search,
@@ -13,12 +15,18 @@ import { mergeBankTpsIntoMapelList } from '../data/tpBankSd';
 import type { Kelas, MataPelajaran, TujuanPembelajaran } from '../types/erapor';
 import { getMapelForKelas } from '../utils/mapelHelpers';
 
+function isManualTp(tp: TujuanPembelajaran): boolean {
+  return /^tp-\d+$/.test(tp.id);
+}
+
 interface TujuanPembelajaranViewProps {
   kelasList: Kelas[];
   mapelList: MataPelajaran[];
   selectedKelasId?: string;
   onSelectKelas?: (kelasId: string) => void;
   initialMapelId?: string;
+  isActivated?: boolean;
+  onOpenActivation?: () => void;
   onSaveMapelList: (next: MataPelajaran[]) => void;
 }
 
@@ -28,6 +36,8 @@ export function TujuanPembelajaranView({
   selectedKelasId,
   onSelectKelas,
   initialMapelId,
+  isActivated = false,
+  onOpenActivation,
   onSaveMapelList,
 }: TujuanPembelajaranViewProps) {
   const hasRombel = kelasList.length > 0;
@@ -121,14 +131,20 @@ export function TujuanPembelajaranView({
   const isAllVisibleChecked =
     tpFiltered.length > 0 && tpFiltered.every((t) => t.aktif !== false);
 
-  const handleToggleTp = (tpId: string) => {
+  const isTpLocked = (tp: TujuanPembelajaran) => !isActivated && !isManualTp(tp);
+
+  const handleToggleTp = (tp: TujuanPembelajaran) => {
+    if (isTpLocked(tp)) {
+      onOpenActivation?.();
+      return;
+    }
     onSaveMapelList(
       mapelList.map((m) => {
         if (m.id !== activeMapel.id) return m;
         return {
           ...m,
           tpList: m.tpList.map((t) =>
-            t.id === tpId ? { ...t, aktif: t.aktif === false ? true : false } : t
+            t.id === tp.id ? { ...t, aktif: t.aktif === false ? true : false } : t
           ),
         };
       })
@@ -136,13 +152,19 @@ export function TujuanPembelajaranView({
   };
 
   const handleSetAllForTingkat = (nextAktif: boolean) => {
+    if (!isActivated && nextAktif) {
+      onOpenActivation?.();
+      return;
+    }
     onSaveMapelList(
       mapelList.map((m) => {
         if (m.id !== activeMapel.id) return m;
         return {
           ...m,
           tpList: m.tpList.map((t) =>
-            t.tingkat === selectedTingkat ? { ...t, aktif: nextAktif } : t
+            t.tingkat === selectedTingkat && (isActivated || isManualTp(t))
+              ? { ...t, aktif: nextAktif }
+              : t
           ),
         };
       })
@@ -155,6 +177,10 @@ export function TujuanPembelajaranView({
   };
 
   const handleLoadRefsCurrent = () => {
+    if (!isActivated) {
+      onOpenActivation?.();
+      return;
+    }
     const { nextList, addedCount } = mergeBankTpsIntoMapelList(mapelList, {
       mapelId: activeMapel.id,
       tingkat: selectedTingkat,
@@ -173,6 +199,10 @@ export function TujuanPembelajaranView({
   };
 
   const handleLoadRefsAll = () => {
+    if (!isActivated) {
+      onOpenActivation?.();
+      return;
+    }
     const { nextList, addedCount } = mergeBankTpsIntoMapelList(mapelList, {
       autoCheckIfEmpty: true,
     });
@@ -271,13 +301,46 @@ export function TujuanPembelajaranView({
           <button
             type="button"
             onClick={handleLoadRefsAll}
-            className="inline-flex items-center gap-1.5 rounded border border-blue-200 bg-blue-50 px-3.5 py-2 text-xs font-semibold text-[#0f4494] hover:bg-blue-100 whitespace-nowrap self-start sm:self-auto"
-            title="Tambahkan referensi TP Kurikulum Merdeka yang belum ada untuk Kelas 1–6"
+            className={`inline-flex items-center gap-1.5 rounded border px-3.5 py-2 text-xs font-semibold whitespace-nowrap self-start sm:self-auto ${
+              isActivated
+                ? 'border-blue-200 bg-blue-50 text-[#0f4494] hover:bg-blue-100'
+                : 'border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100'
+            }`}
+            title={
+              isActivated
+                ? 'Tambahkan referensi TP Kurikulum Merdeka yang belum ada untuk Kelas 1–6'
+                : 'Aktifkan terlebih dahulu untuk membuka bank TP Kelas 1–6'
+            }
           >
-            <Sparkles className="h-3.5 w-3.5" />
-            Muat Semua TP (Kelas 1–6)
+            {isActivated ? (
+              <Sparkles className="h-3.5 w-3.5" />
+            ) : (
+              <Lock className="h-3.5 w-3.5" />
+            )}
+            {isActivated ? 'Muat Semua TP (Kelas 1–6)' : 'Aktifkan Bank TP (Kelas 1–6)'}
           </button>
         </div>
+
+        {!isActivated && (
+          <div className="flex flex-col gap-3 border-b border-amber-200 bg-amber-50/90 px-6 py-3.5 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex items-start gap-2.5 text-xs text-amber-950">
+              <Lock className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
+              <p className="leading-relaxed">
+                <strong>Bank Referensi TP Terkunci.</strong> Aktivasi berbasis NPSN diperlukan
+                untuk melihat, mencentang, dan memuat seluruh daftar TP otomatis Kelas 1–6. Anda
+                tetap dapat menambah TP manual lewat tombol <strong>Tambah TP</strong>.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => onOpenActivation?.()}
+              className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-lg bg-[#0f4494] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#0b3473] whitespace-nowrap"
+            >
+              <KeyRound className="h-3.5 w-3.5" />
+              Aktifkan Fitur
+            </button>
+          </div>
+        )}
 
         <div className="divide-y divide-slate-200 px-6">
           <div className="grid grid-cols-1 items-center gap-2 py-3.5 sm:grid-cols-[180px_1fr]">
@@ -458,9 +521,17 @@ export function TujuanPembelajaranView({
             <button
               type="button"
               onClick={handleLoadRefsCurrent}
-              className="inline-flex items-center gap-1 rounded border border-blue-200 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-[#0f4494] hover:bg-blue-50"
+              className={`inline-flex items-center gap-1 rounded border px-2.5 py-1.5 text-[11px] font-semibold ${
+                isActivated
+                  ? 'border-blue-200 bg-white text-[#0f4494] hover:bg-blue-50'
+                  : 'border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100'
+              }`}
             >
-              <Sparkles className="h-3.5 w-3.5" />
+              {isActivated ? (
+                <Sparkles className="h-3.5 w-3.5" />
+              ) : (
+                <Lock className="h-3.5 w-3.5" />
+              )}
               Muat Referensi
             </button>
             <button
@@ -522,6 +593,10 @@ export function TujuanPembelajaranView({
                       type="checkbox"
                       checked={isAllVisibleChecked}
                       onChange={(e) => {
+                        if (!isActivated) {
+                          onOpenActivation?.();
+                          return;
+                        }
                         const checked = e.target.checked;
                         const visibleIds = new Set(tpFiltered.map((t) => t.id));
                         onSaveMapelList(
@@ -557,21 +632,37 @@ export function TujuanPembelajaranView({
             <tbody>
               {tpFiltered.map((tp, idx) => {
                 const isChecked = tp.aktif !== false;
+                const locked = isTpLocked(tp);
                 return (
                   <tr
                     key={tp.id}
                     className={`transition-colors ${
-                      isChecked ? 'bg-blue-50/35 hover:bg-blue-50/60' : 'hover:bg-slate-50'
+                      locked
+                        ? 'bg-slate-50/70 hover:bg-amber-50/40'
+                        : isChecked
+                        ? 'bg-blue-50/35 hover:bg-blue-50/60'
+                        : 'hover:bg-slate-50'
                     }`}
                   >
                     <td className="border border-slate-300 px-3 py-2.5 text-center">
-                      <input
-                        type="checkbox"
-                        checked={isChecked}
-                        onChange={() => handleToggleTp(tp.id)}
-                        aria-label={`Gunakan ${tp.kode} di Input Nilai Rapor`}
-                        className="h-4 w-4 cursor-pointer accent-[#0f4494]"
-                      />
+                      {locked ? (
+                        <button
+                          type="button"
+                          onClick={() => onOpenActivation?.()}
+                          title="Aktifkan untuk menggunakan referensi TP ini"
+                          className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-amber-300 bg-amber-50 text-amber-700 hover:bg-amber-100"
+                        >
+                          <Lock className="h-3.5 w-3.5" />
+                        </button>
+                      ) : (
+                        <input
+                          type="checkbox"
+                          checked={isChecked}
+                          onChange={() => handleToggleTp(tp)}
+                          aria-label={`Gunakan ${tp.kode} di Input Nilai Rapor`}
+                          className="h-4 w-4 cursor-pointer accent-[#0f4494]"
+                        />
+                      )}
                     </td>
                     <td className="border border-slate-300 px-3 py-2.5 text-center font-mono text-slate-600 tabular-nums">
                       {idx + 1}
@@ -581,12 +672,28 @@ export function TujuanPembelajaranView({
                     </td>
                     <td
                       className="border border-slate-300 px-3 py-2.5 text-slate-800 cursor-pointer"
-                      onClick={() => handleToggleTp(tp.id)}
+                      onClick={() => handleToggleTp(tp)}
                     >
-                      {tp.deskripsi}
+                      {locked ? (
+                        <div className="flex items-center justify-between gap-3">
+                          <span className="blur-[3px] select-none text-slate-500 line-clamp-1">
+                            {tp.deskripsi}
+                          </span>
+                          <span className="shrink-0 text-[11px] font-semibold text-amber-800">
+                            Klik untuk aktivasi
+                          </span>
+                        </div>
+                      ) : (
+                        tp.deskripsi
+                      )}
                     </td>
                     <td className="border border-slate-300 px-3 py-2.5 text-center">
-                      {isChecked ? (
+                      {locked ? (
+                        <span className="inline-flex items-center gap-1 rounded-md border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10.5px] font-bold text-amber-800 whitespace-nowrap">
+                          <Lock className="h-3 w-3" />
+                          Terkunci
+                        </span>
+                      ) : isChecked ? (
                         <span className="inline-flex items-center rounded-md border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10.5px] font-bold text-emerald-700 whitespace-nowrap">
                           Aktif di Rapor
                         </span>
@@ -598,14 +705,16 @@ export function TujuanPembelajaranView({
                     </td>
                     <td className="border border-slate-300 px-3 py-2.5 text-center">
                       <div className="inline-flex items-center gap-1">
-                        <button
-                          type="button"
-                          onClick={() => openEdit(tp)}
-                          className="rounded p-1.5 text-slate-500 hover:bg-blue-50 hover:text-[#0f4494] transition-colors"
-                          title="Ubah TP"
-                        >
-                          <Pencil className="h-4 w-4" />
-                        </button>
+                        {!locked && (
+                          <button
+                            type="button"
+                            onClick={() => openEdit(tp)}
+                            className="rounded p-1.5 text-slate-500 hover:bg-blue-50 hover:text-[#0f4494] transition-colors"
+                            title="Ubah TP"
+                          >
+                            <Pencil className="h-4 w-4" />
+                          </button>
+                        )}
                         <button
                           type="button"
                           onClick={() => handleDelete(tp.id)}

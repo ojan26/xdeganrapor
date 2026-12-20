@@ -1,4 +1,6 @@
+import crypto from 'crypto';
 import express from 'express';
+import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { createServer as createViteServer } from 'vite';
@@ -16,6 +18,394 @@ async function startServer() {
   // Health endpoint for local server diagnostics
   app.get('/api/health', (_req, res) => {
     res.json({ ok: true, mode: 'local-pc-bridge', timestamp: new Date().toISOString() });
+  });
+
+  // ==================== ONLINE NPSN ACTIVATION & GENERATOR API ====================
+  const OWNER_NPSN = '20530923';
+  const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  const DATA_DIR = path.resolve(__dirname, 'data');
+  const ACTIVATION_STATE_PATH = path.resolve(DATA_DIR, 'activation-state.json');
+
+  interface ActivationIssuedRecord {
+    id: string;
+    npsn: string;
+    namaSekolah: string;
+    catatan: string;
+    code: string;
+    createdAt: string;
+  }
+
+  interface ActivationStateFile {
+    serverSecret?: string;
+    adminPasswordHash?: string;
+    adminPasswordSalt?: string;
+    history: ActivationIssuedRecord[];
+  }
+
+  function loadActivationState(): ActivationStateFile {
+    try {
+      if (!fs.existsSync(ACTIVATION_STATE_PATH)) {
+        return { history: [] };
+      }
+      const raw = fs.readFileSync(ACTIVATION_STATE_PATH, 'utf-8');
+      const parsed = JSON.parse(raw) as Partial<ActivationStateFile>;
+      return {
+        serverSecret: typeof parsed.serverSecret === 'string' ? parsed.serverSecret : undefined,
+        adminPasswordHash:
+          typeof parsed.adminPasswordHash === 'string' ? parsed.adminPasswordHash : undefined,
+        adminPasswordSalt:
+          typeof parsed.adminPasswordSalt === 'string' ? parsed.adminPasswordSalt : undefined,
+        history: Array.isArray(parsed.history) ? parsed.history : [],
+      };
+    } catch {
+      return { history: [] };
+    }
+  }
+
+  function saveActivationState(state: ActivationStateFile): void {
+    // Ensure path stays strictly inside DATA_DIR
+    const resolved = path.resolve(ACTIVATION_STATE_PATH);
+    if (!resolved.startsWith(DATA_DIR + path.sep)) {
+      throw new Error('Invalid state path');
+    }
+    fs.mkdirSync(DATA_DIR, { recursive: true });
+    const tmpPath = `${resolved}.tmp`;
+    fs.writeFileSync(tmpPath, JSON.stringify(state, null, 2), { encoding: 'utf-8', mode: 0o600 });
+    fs.renameSync(tmpPath, resolved);
+  }
+
+  function getActivationSigningSecret(): string {
+    const envSecret = (process.env.ACTIVATION_SECRET || '').trim();
+    if (envSecret.length >= 16) return envSecret;
+    const state = loadActivationState();
+    if (state.serverSecret && state.serverSecret.length >= 32) {
+      return state.serverSecret;
+    }
+    const generated = crypto.randomBytes(32).toString('hex');
+    state.serverSecret = generated;
+    saveActivationState(state);
+    return generated;
+  }
+
+  function normalizeNpsn(raw: unknown): string {
+    return String(raw ?? '').replace(/\D/g, '').trim();
+  }
+
+  function isValidNpsn(npsn: string): boolean {
+    return /^\d{5,12}$/.test(npsn);
+  }
+
+  function normalizeActivationCode(raw: unknown): string {
+    return String(raw ?? '')
+      .trim()
+      .toUpperCase()
+      .replace(/[^A-Z0-9-]/g, '');
+  }
+
+  function generateCodeForNpsn(npsn: string): string {
+    const secret = getActivationSigningSecret();
+    const digest = crypto.createHmac('sha256', secret).update(`XDGN-V1:${npsn}`).digest();
+    const chars: string[] = [];
+    for (let i = 0; i < 12; i++) {
+      chars.push(CODE_ALPHABET[digest[i] % CODE_ALPHABET.length]);
+    }
+    return `XDGN-${chars.slice(0, 4).join('')}-${chars.slice(4, 8).join('')}-${chars.slice(8, 12).join('')}`;
+  }
+
+  function safeStringEquals(a: string, b: string): boolean {
+    const bufA = Buffer.from(a, 'utf-8');
+    const bufB = Buffer.from(b, 'utf-8');
+    if (bufA.length !== bufB.length) return false;
+    return crypto.timingSafeEqual(bufA, bufB);
+  }
+
+  function hashPasswordScrypt(password: string, saltHex?: string): { hash: string; salt: string } {
+    const salt = saltHex ? Buffer.from(saltHex, 'hex') : crypto.randomBytes(16);
+    const derived = crypto.scryptSync(password, salt, 64);
+    return { hash: derived.toString('hex'), salt: salt.toString('hex') };
+  }
+
+  function verifyAdminPasscode(inputPasscode: string): boolean {
+    const envKey = (process.env.ACTIVATION_ADMIN_KEY || '').trim();
+    if (envKey.length > 0) {
+      return safeStringEquals(inputPasscode, envKey);
+    }
+    const state = loadActivationState();
+    if (!state.adminPasswordHash || !state.adminPasswordSalt) {
+      return false;
+    }
+    const { hash } = hashPasswordScrypt(inputPasscode, state.adminPasswordSalt);
+    return safeStringEquals(hash, state.adminPasswordHash);
+  }
+
+  function isEnvAdminKeySet(): boolean {
+    return (process.env.ACTIVATION_ADMIN_KEY || '').trim().length > 0;
+  }
+
+  function isEnvSecretSet(): boolean {
+    return (process.env.ACTIVATION_SECRET || '').trim().length >= 16;
+  }
+
+  // In-memory Bearer session store (8-hour TTL) & simple login rate limit
+  const SESSION_TTL_MS = 8 * 60 * 60 * 1000;
+  const adminSessions = new Map<string, number>();
+  const loginAttempts = new Map<string, { count: number; resetAt: number }>();
+
+  function getClientIpKey(req: express.Request): string {
+    return String(req.ip || req.socket.remoteAddress || 'unknown');
+  }
+
+  function checkRateLimit(key: string, maxAttempts = 10, windowMs = 15 * 60 * 1000): boolean {
+    const now = Date.now();
+    const record = loginAttempts.get(key);
+    if (!record || record.resetAt <= now) {
+      loginAttempts.set(key, { count: 1, resetAt: now + windowMs });
+      return true;
+    }
+    if (record.count >= maxAttempts) {
+      return false;
+    }
+    record.count += 1;
+    return true;
+  }
+
+  function clearRateLimit(key: string): void {
+    loginAttempts.delete(key);
+  }
+
+  function requireAdminSession(
+    req: express.Request,
+    res: express.Response
+  ): string | null {
+    const authHeader = String(req.headers.authorization || '');
+    const match = authHeader.match(/^Bearer\s+([a-f0-9]{64})$/i);
+    if (!match) {
+      res.status(401).json({ ok: false, error: 'Sesi admin tidak valid. Silakan login kembali.' });
+      return null;
+    }
+    const token = match[1].toLowerCase();
+    const expiresAt = adminSessions.get(token);
+    if (!expiresAt || expiresAt <= Date.now()) {
+      adminSessions.delete(token);
+      res.status(401).json({ ok: false, error: 'Sesi admin telah berakhir. Silakan login kembali.' });
+      return null;
+    }
+    return token;
+  }
+
+  function createAdminSession(): string {
+    const token = crypto.randomBytes(32).toString('hex');
+    adminSessions.set(token, Date.now() + SESSION_TTL_MS);
+    return token;
+  }
+
+  // Public: verify an activation code against an NPSN online
+  app.post('/api/activation/verify', (req, res) => {
+    const ipKey = `verify:${getClientIpKey(req)}`;
+    if (!checkRateLimit(ipKey, 30, 5 * 60 * 1000)) {
+      res.status(429).json({
+        ok: false,
+        valid: false,
+        error: 'Terlalu banyak percobaan verifikasi. Tunggu beberapa menit lalu coba lagi.',
+      });
+      return;
+    }
+
+    const npsn = normalizeNpsn((req.body as { npsn?: unknown })?.npsn);
+    const code = normalizeActivationCode((req.body as { code?: unknown })?.code);
+
+    if (!isValidNpsn(npsn)) {
+      res.status(400).json({
+        ok: false,
+        valid: false,
+        error: 'NPSN sekolah tidak valid. Pastikan NPSN terdiri dari 8 digit angka di menu Profile.',
+      });
+      return;
+    }
+    if (!/^XDGN-[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(code)) {
+      res.status(400).json({
+        ok: false,
+        valid: false,
+        error: 'Format kode aktivasi tidak sesuai. Gunakan format XDGN-XXXX-XXXX-XXXX.',
+      });
+      return;
+    }
+
+    const expected = generateCodeForNpsn(npsn);
+    const valid = safeStringEquals(code, expected);
+    if (!valid) {
+      res.status(403).json({
+        ok: false,
+        valid: false,
+        error: `Kode aktivasi tidak cocok dengan NPSN ${npsn}. Periksa kembali kode atau hubungi admin.`,
+      });
+      return;
+    }
+
+    clearRateLimit(ipKey);
+    res.json({
+      ok: true,
+      valid: true,
+      npsn,
+      verifiedAt: new Date().toISOString(),
+      message: `Aktivasi berhasil untuk NPSN ${npsn}. Bank TP & Bank Kokurikuler kini terbuka.`,
+    });
+  });
+
+  // Public metadata: check whether admin passcode is configured (never exposes secrets)
+  app.get('/api/activation/admin/status', (_req, res) => {
+    const state = loadActivationState();
+    const envConfigured = isEnvAdminKeySet();
+    const claimed = Boolean(state.adminPasswordHash && state.adminPasswordSalt);
+    res.json({
+      ok: true,
+      ownerNpsn: OWNER_NPSN,
+      envAdminConfigured: envConfigured,
+      envSecretConfigured: isEnvSecretSet(),
+      needsFirstRunSetup: !envConfigured && !claimed,
+    });
+  });
+
+  // First-run one-time admin passcode bootstrap (locks permanently once claimed or if env var is set)
+  app.post('/api/activation/admin/setup', (req, res) => {
+    if (isEnvAdminKeySet()) {
+      res.status(403).json({
+        ok: false,
+        error: 'Kata sandi admin sudah dikonfigurasi melalui pengaturan Secrets server.',
+      });
+      return;
+    }
+    const state = loadActivationState();
+    if (state.adminPasswordHash && state.adminPasswordSalt) {
+      res.status(403).json({
+        ok: false,
+        error: 'Kata sandi admin sudah pernah dibuat. Silakan masuk menggunakan kata sandi tersebut.',
+      });
+      return;
+    }
+
+    const passcode = String((req.body as { passcode?: unknown })?.passcode ?? '').trim();
+    if (passcode.length < 8) {
+      res.status(400).json({
+        ok: false,
+        error: 'Kata sandi admin minimal 8 karakter.',
+      });
+      return;
+    }
+
+    const { hash, salt } = hashPasswordScrypt(passcode);
+    state.adminPasswordHash = hash;
+    state.adminPasswordSalt = salt;
+    saveActivationState(state);
+
+    const token = createAdminSession();
+    res.json({
+      ok: true,
+      token,
+      message: 'Kata sandi admin berhasil disimpan. Simpan baik-baik kata sandi ini.',
+    });
+  });
+
+  // Admin login -> issues in-memory Bearer session token
+  app.post('/api/activation/admin/login', (req, res) => {
+    const ipKey = `admin-login:${getClientIpKey(req)}`;
+    if (!checkRateLimit(ipKey, 10, 15 * 60 * 1000)) {
+      res.status(429).json({
+        ok: false,
+        error: 'Terlalu banyak percobaan login gagal. Coba lagi dalam 15 menit.',
+      });
+      return;
+    }
+
+    const passcode = String((req.body as { passcode?: unknown })?.passcode ?? '').trim();
+    if (!passcode) {
+      res.status(400).json({ ok: false, error: 'Masukkan kata sandi admin terlebih dahulu.' });
+      return;
+    }
+
+    const state = loadActivationState();
+    if (!isEnvAdminKeySet() && (!state.adminPasswordHash || !state.adminPasswordSalt)) {
+      res.status(400).json({
+        ok: false,
+        error: 'Kata sandi admin belum diatur. Lakukan pengaturan awal terlebih dahulu.',
+      });
+      return;
+    }
+
+    if (!verifyAdminPasscode(passcode)) {
+      res.status(401).json({ ok: false, error: 'Kata sandi admin salah.' });
+      return;
+    }
+
+    clearRateLimit(ipKey);
+    const token = createAdminSession();
+    res.json({ ok: true, token });
+  });
+
+  // Admin logout
+  app.post('/api/activation/admin/logout', (req, res) => {
+    const authHeader = String(req.headers.authorization || '');
+    const match = authHeader.match(/^Bearer\s+([a-f0-9]{64})$/i);
+    if (match) {
+      adminSessions.delete(match[1].toLowerCase());
+    }
+    res.json({ ok: true });
+  });
+
+  // Admin: generate deterministic NPSN activation code & append to history
+  app.post('/api/activation/admin/generate', (req, res) => {
+    if (!requireAdminSession(req, res)) return;
+
+    const body = (req.body || {}) as {
+      npsn?: unknown;
+      namaSekolah?: unknown;
+      catatan?: unknown;
+    };
+    const npsn = normalizeNpsn(body.npsn);
+    const namaSekolah = String(body.namaSekolah ?? '').trim().slice(0, 120);
+    const catatan = String(body.catatan ?? '').trim().slice(0, 200);
+
+    if (!isValidNpsn(npsn)) {
+      res.status(400).json({
+        ok: false,
+        error: 'NPSN target tidak valid. Masukkan 5–12 digit angka (standar 8 digit).',
+      });
+      return;
+    }
+
+    const code = generateCodeForNpsn(npsn);
+    const state = loadActivationState();
+    const record: ActivationIssuedRecord = {
+      id: `act-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`,
+      npsn,
+      namaSekolah,
+      catatan,
+      code,
+      createdAt: new Date().toISOString(),
+    };
+
+    // Keep latest entry per NPSN at the top while preserving history
+    state.history = [record, ...state.history].slice(0, 500);
+    saveActivationState(state);
+
+    res.json({ ok: true, record });
+  });
+
+  // Admin: view issued activation codes history
+  app.get('/api/activation/admin/history', (req, res) => {
+    if (!requireAdminSession(req, res)) return;
+    const state = loadActivationState();
+    res.json({ ok: true, history: state.history });
+  });
+
+  // Admin: delete single history entry (does not revoke deterministic HMAC code)
+  app.delete('/api/activation/admin/history/:id', (req, res) => {
+    if (!requireAdminSession(req, res)) return;
+    const targetId = String(req.params.id || '').trim();
+    const state = loadActivationState();
+    state.history = state.history.filter((item) => item.id !== targetId);
+    saveActivationState(state);
+    res.json({ ok: true, history: state.history });
   });
 
   // Dapodik WebService Local Proxy

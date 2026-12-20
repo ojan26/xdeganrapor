@@ -210,4 +210,5 @@ export type ActiveTab =
   | 'cetak_leger'
   | 'cetak'
   | 'dapodik'
-  | 'database';
+  | 'database'
+  | 'generator_kode';

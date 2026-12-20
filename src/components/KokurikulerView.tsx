@@ -9,6 +9,8 @@ import {
   ClipboardCheck,
   Download,
   FileSpreadsheet,
+  KeyRound,
+  Lock,
   Plus,
   Search,
   Sparkles,
@@ -125,6 +127,8 @@ interface KokurikulerViewProps {
   onSelectKelas: (id: string) => void;
   onSaveCatatanList: (next: CatatanSiswa[]) => void;
   onNavigateMode: (mode: KokurikulerMode) => void;
+  isActivated?: boolean;
+  onOpenActivation?: () => void;
 }
 
 const PREDIKAT_OPTIONS: KokurikulerPredikat[] = ['SB', 'B', 'C', 'PB'];
@@ -139,6 +143,8 @@ export function KokurikulerView({
   onSelectKelas,
   onSaveCatatanList,
   onNavigateMode,
+  isActivated = false,
+  onOpenActivation,
 }: KokurikulerViewProps) {
   const activeKelas = kelasList.find((k) => k.id === selectedKelasId) ?? kelasList[0];
   const studentsInClass = useMemo(
@@ -736,10 +742,22 @@ export function KokurikulerView({
                 <button
                   type="button"
                   onClick={() => setShowKegiatanBank((prev) => !prev)}
-                  className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50 px-3.5 py-2 text-xs font-semibold text-[#0f4494] hover:bg-blue-100 whitespace-nowrap"
+                  className={`inline-flex items-center justify-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-semibold whitespace-nowrap ${
+                    isActivated
+                      ? 'border-blue-200 bg-blue-50 text-[#0f4494] hover:bg-blue-100'
+                      : 'border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100'
+                  }`}
                 >
-                  <BookOpen className="h-3.5 w-3.5" />
-                  {showKegiatanBank ? 'Sembunyikan Bank Kegiatan' : 'Pilih dari Bank Kegiatan'}
+                  {isActivated ? (
+                    <BookOpen className="h-3.5 w-3.5" />
+                  ) : (
+                    <Lock className="h-3.5 w-3.5" />
+                  )}
+                  {showKegiatanBank
+                    ? 'Sembunyikan Bank Kegiatan'
+                    : isActivated
+                    ? 'Pilih dari Bank Kegiatan'
+                    : 'Bank Kegiatan (Terkunci)'}
                   {showKegiatanBank ? (
                     <ChevronUp className="h-3.5 w-3.5" />
                   ) : (
@@ -848,7 +866,13 @@ export function KokurikulerView({
                     </div>
                     <button
                       type="button"
-                      onClick={handleCheckAllFiltered}
+                      onClick={() => {
+                        if (!isActivated) {
+                          onOpenActivation?.();
+                          return;
+                        }
+                        handleCheckAllFiltered();
+                      }}
                       disabled={filteredKegiatanBank.length === 0}
                       className="rounded-lg border border-blue-200 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-[#0f4494] hover:bg-blue-50 disabled:opacity-50 whitespace-nowrap"
                     >
@@ -895,73 +919,134 @@ export function KokurikulerView({
                   ))}
                 </div>
 
-                {/* Checkbox Activity Grid */}
-                <div className="max-h-[380px] overflow-y-auto pr-1">
-                  {filteredKegiatanBank.length > 0 ? (
-                    <div className="grid grid-cols-1 gap-2 md:grid-cols-2 xl:grid-cols-3">
-                      {filteredKegiatanBank.map((item) => {
-                        const isChecked = checkedKegiatanIds.includes(item.id);
-                        return (
-                          <div
-                            key={item.id}
-                            className={`flex items-start gap-2.5 rounded-xl border p-3 transition-colors ${
-                              isChecked
-                                ? 'border-[#0f4494] bg-blue-50/60 shadow-2xs'
-                                : 'border-slate-200 bg-white hover:border-blue-200 hover:bg-slate-50/60'
-                            }`}
-                          >
-                            <input
-                              type="checkbox"
-                              id={`keg-chk-${item.id}`}
-                              checked={isChecked}
-                              onChange={() => handleToggleKegiatan(item.id)}
-                              className="mt-0.5 h-4 w-4 shrink-0 cursor-pointer rounded border-slate-300 accent-[#0f4494]"
-                            />
-                            <div className="min-w-0 flex-1 space-y-1">
-                              <div className="flex items-start justify-between gap-1.5">
-                                <label
-                                  htmlFor={`keg-chk-${item.id}`}
-                                  className="cursor-pointer text-xs font-semibold leading-snug text-slate-900"
-                                >
-                                  {item.judul}
-                                </label>
-                                {item.isCustom && (
-                                  <button
-                                    type="button"
-                                    onClick={() => handleDeleteCustomKegiatan(item.id)}
-                                    title="Hapus kegiatan kustom"
-                                    className="shrink-0 rounded p-0.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                {!isActivated && (
+                  <div className="flex flex-col gap-3 rounded-xl border border-amber-200 bg-amber-50/90 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+                    <div className="flex items-start gap-2.5 text-xs text-amber-950">
+                      <Lock className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
+                      <p className="leading-relaxed">
+                        <strong>120 Pilihan Kegiatan Kokurikuler SD Terkunci.</strong> Aktifkan
+                        dengan kode berbasis NPSN untuk membuka &amp; mencentang seluruh referensi
+                        Kelas 1–6. Anda tetap bebas mengetik tema manual atau menambah kegiatan
+                        sendiri di bawah.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => onOpenActivation?.()}
+                      className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-lg bg-[#0f4494] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#0b3473] whitespace-nowrap"
+                    >
+                      <KeyRound className="h-3.5 w-3.5" />
+                      Aktifkan Fitur
+                    </button>
+                  </div>
+                )}
+
+                {/* Checkbox Activity Grid (Locked preview when not activated) */}
+                <div className="relative">
+                  <div
+                    className={`max-h-[380px] overflow-y-auto pr-1 ${
+                      !isActivated ? 'blur-[3px] pointer-events-none select-none opacity-65' : ''
+                    }`}
+                  >
+                    {filteredKegiatanBank.length > 0 ? (
+                      <div className="grid grid-cols-1 gap-2 md:grid-cols-2 xl:grid-cols-3">
+                        {filteredKegiatanBank.map((item) => {
+                          const isChecked = checkedKegiatanIds.includes(item.id);
+                          return (
+                            <div
+                              key={item.id}
+                              className={`flex items-start gap-2.5 rounded-xl border p-3 transition-colors ${
+                                isChecked
+                                  ? 'border-[#0f4494] bg-blue-50/60 shadow-2xs'
+                                  : 'border-slate-200 bg-white hover:border-blue-200 hover:bg-slate-50/60'
+                              }`}
+                            >
+                              <input
+                                type="checkbox"
+                                id={`keg-chk-${item.id}`}
+                                checked={isChecked}
+                                onChange={() => {
+                                  if (!isActivated && !item.isCustom) {
+                                    onOpenActivation?.();
+                                    return;
+                                  }
+                                  handleToggleKegiatan(item.id);
+                                }}
+                                className="mt-0.5 h-4 w-4 shrink-0 cursor-pointer rounded border-slate-300 accent-[#0f4494]"
+                              />
+                              <div className="min-w-0 flex-1 space-y-1">
+                                <div className="flex items-start justify-between gap-1.5">
+                                  <label
+                                    htmlFor={`keg-chk-${item.id}`}
+                                    className="cursor-pointer text-xs font-semibold leading-snug text-slate-900"
                                   >
-                                    <Trash2 className="h-3.5 w-3.5" />
-                                  </button>
-                                )}
-                              </div>
-                              <p className="text-[11px] leading-snug text-slate-600 line-clamp-2">
-                                {item.deskripsiSingkat}
-                              </p>
-                              <div className="flex flex-wrap items-center gap-1 pt-0.5 text-[10px]">
-                                <span className="rounded border border-slate-200 bg-slate-50 px-1.5 py-0.5 font-medium text-slate-600">
-                                  {item.kategori}
-                                </span>
-                                {(showAllKelasBank || item.isCustom) && (
-                                  <span className="rounded border border-blue-200 bg-blue-50 px-1.5 py-0.5 font-semibold text-[#0f4494]">
-                                    {item.isCustom ? 'Kustom' : `Kelas ${item.tingkat}`}
+                                    {item.judul}
+                                  </label>
+                                  {item.isCustom && (
+                                    <button
+                                      type="button"
+                                      onClick={() => handleDeleteCustomKegiatan(item.id)}
+                                      title="Hapus kegiatan kustom"
+                                      className="shrink-0 rounded p-0.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                                    >
+                                      <Trash2 className="h-3.5 w-3.5" />
+                                    </button>
+                                  )}
+                                </div>
+                                <p className="text-[11px] leading-snug text-slate-600 line-clamp-2">
+                                  {item.deskripsiSingkat}
+                                </p>
+                                <div className="flex flex-wrap items-center gap-1 pt-0.5 text-[10px]">
+                                  <span className="rounded border border-slate-200 bg-slate-50 px-1.5 py-0.5 font-medium text-slate-600">
+                                    {item.kategori}
                                   </span>
-                                )}
-                                <span className="font-mono font-semibold text-slate-500">
-                                  {item.dimensiDisarankan
-                                    .map((dId) => DIMENSI_KODE_MAP.get(dId) ?? dId)
-                                    .join(', ')}
-                                </span>
+                                  {(showAllKelasBank || item.isCustom) && (
+                                    <span className="rounded border border-blue-200 bg-blue-50 px-1.5 py-0.5 font-semibold text-[#0f4494]">
+                                      {item.isCustom ? 'Kustom' : `Kelas ${item.tingkat}`}
+                                    </span>
+                                  )}
+                                  <span className="font-mono font-semibold text-slate-500">
+                                    {item.dimensiDisarankan
+                                      .map((dId) => DIMENSI_KODE_MAP.get(dId) ?? dId)
+                                      .join(', ')}
+                                  </span>
+                                </div>
                               </div>
                             </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  ) : (
-                    <div className="rounded-xl border border-dashed border-slate-300 bg-white py-6 text-center text-xs text-slate-500">
-                      Tidak ada kegiatan yang cocok dengan pencarian atau filter kategori.
+                          );
+                        })}
+                      </div>
+                    ) : (
+                      <div className="rounded-xl border border-dashed border-slate-300 bg-white py-6 text-center text-xs text-slate-500">
+                        Tidak ada kegiatan yang cocok dengan pencarian atau filter kategori.
+                      </div>
+                    )}
+                  </div>
+
+                  {!isActivated && (
+                    <div className="absolute inset-0 flex items-center justify-center rounded-xl bg-white/35 p-4">
+                      <div className="max-w-sm rounded-2xl border border-slate-200 bg-white/95 p-5 text-center shadow-lg space-y-3">
+                        <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-xl bg-amber-50 text-amber-600">
+                          <Lock className="h-5 w-5" />
+                        </div>
+                        <div>
+                          <p className="text-sm font-bold text-slate-900">
+                            Daftar Kegiatan Terkunci
+                          </p>
+                          <p className="mt-1 text-xs leading-relaxed text-slate-600">
+                            Masukkan kode aktivasi NPSN untuk membuka &amp; mencentang 120 pilihan
+                            kegiatan kokurikuler SD (Kelas 1–6).
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => onOpenActivation?.()}
+                          className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-[#0f4494] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0b3473]"
+                        >
+                          <KeyRound className="h-3.5 w-3.5" />
+                          Aktivasi Sekarang
+                        </button>
+                      </div>
                     </div>
                   )}
                 </div>
