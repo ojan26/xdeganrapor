@@ -64,12 +64,10 @@ Perintah lain yang tersedia:
 
 Agar sekolah **tidak perlu mengunduh atau memasang ulang installer secara manual** setiap ada versi baru:
 
-1. Buka file **`electron-builder.json`**, lalu ganti bagian berikut dengan akun & repository GitHub Anda:
-   - `"owner": "GANTI_USERNAME_GITHUB"`
-   - `"repo": "GANTI_NAMA_REPO"`
+1. Repository auto-update sudah tertanam ke **`https://github.com/ojan26/xdeganrapor`** (`electron-builder.json`, `package.json`, dan server desktop Electron).
 2. Untuk merilis versi baru (misalnya `1.2.7`):
    - Naikkan `"version"` di **`package.json`** menjadi `"1.2.7"`.
-   - **Cara Otomatis (GitHub Actions):** Push kode lalu buat tag `v1.2.7` (`git tag v1.2.7 && git push origin v1.2.7`). Workflow `.github/workflows/release-desktop.yml` otomatis membangun `.exe`, `.blockmap`, dan `latest.yml` lalu mempublikasikannya ke GitHub Releases.
-   - **Cara Manual (Windows):** Klik ganda **`build-exe-windows.bat`**, lalu unggah ketiga file dari folder `release\` (`.exe`, `.blockmap`, dan `latest.yml`) ke GitHub Releases.
+   - **Cara Otomatis (GitHub Actions):** Push kode ke branch `main`, lalu buat tag `v1.2.7` (`git tag v1.2.7 && git push origin v1.2.7`). Workflow `.github/workflows/release-desktop.yml` otomatis membangun `.exe`, `.blockmap`, dan `latest.yml` lalu mempublikasikannya ke GitHub Releases `ojan26/xdeganrapor`.
+   - **Cara Manual (Windows):** Klik ganda **`build-exe-windows.bat`**, lalu unggah ketiga file dari folder `release\` (`.exe`, `.blockmap`, dan `latest.yml`) ke GitHub Releases `ojan26/xdeganrapor`.
 3. Di komputer sekolah yang sudah memasang installer `.exe`, aplikasi otomatis mengecek pembaruan saat dibuka, mengunduhnya di latar belakang, lalu menampilkan tombol **Pasang & Restart** (data rapor offline tetap aman).
 
